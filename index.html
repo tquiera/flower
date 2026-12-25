@@ -38,6 +38,23 @@
     -webkit-backdrop-filter:blur(6px);
   }
   #replayBtn:active{ transform:translateX(-50%) scale(0.96); }
+  #musicBtn{
+    position:fixed;
+    top:max(14px, env(safe-area-inset-top, 14px));
+    right:14px;
+    z-index:40;
+    padding:10px 16px;
+    border-radius:999px;
+    border:1px solid rgba(200,160,255,0.55);
+    background:rgba(24,16,38,0.78);
+    color:#f3e9ff;
+    font:italic 14px Georgia, "Times New Roman", serif;
+    letter-spacing:0.06em;
+    cursor:pointer;
+    backdrop-filter:blur(6px);
+    -webkit-backdrop-filter:blur(6px);
+  }
+  #musicBtn:active{ transform:scale(0.96); }
   #msg{
     position:fixed;
     left:50%; top:50%;
@@ -70,6 +87,8 @@
 <body>
 <canvas id="c"></canvas>
 <button id="replayBtn" type="button">↻ повторить</button>
+<button id="musicBtn" type="button">♪ музыка</button>
+<audio id="bgm" loop preload="auto" src="music.mp3"></audio>
 <div id="loading">загрузка…</div>
 <div id="msg"></div>
 
@@ -202,42 +221,72 @@
     }
 
     /* ============================================================
-       ТЕКСТУРА: 3 КРУПНЫХ СТРОКИ "love you Kate "
+       ТЕКСТУРА-АТЛАС: 18 ЯЗЫКОВ, 26px, ПО СТРОКЕ НА ЯЗЫК
        ============================================================ */
     var TEX_W = 2048;
     var TEX_H = 1024;
     var TEX_ASPECT = TEX_W / TEX_H; // 2.0
 
-    function createDenseTextTexture(){
+    var LOVE_TEXTS = [
+      'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+'Te quiero Kate I love you Kate Aš tave myliu Kate Я люблю тебя Катька Te quiero Kate Ti amo Kate I love you Kate Σε αγαπώ Kate Kocham cię Kacia Я люблю тебя Катька ',
+
+
+
+    ];
+    var TEX_ROWS = LOVE_TEXTS.length;
+
+    /* Глобальные для геометрии: диапазон V под конкретный язык цветка */
+    var currentVBase = 0;
+    var currentVHeight = 1;
+
+    function createTextAtlasTexture(){
       var c = document.createElement('canvas');
       c.width = TEX_W;
       c.height = TEX_H;
       var ctx = c.getContext('2d');
       ctx.clearRect(0, 0, TEX_W, TEX_H);
 
-      var phrase = 'love you Kate ';
-      var rows = 3;
-      var rowH = TEX_H / rows;
-
-      var fs = 150;
-      ctx.font = 'italic bold ' + fs + 'px Georgia, "Times New Roman", serif';
-      var mw = ctx.measureText(phrase).width;
-      var nRep = Math.max(2, Math.round(TEX_W / mw));
-      var cellW = TEX_W / nRep;
-      var scaleX = cellW / mw;
+      var rowH = TEX_H / TEX_ROWS;
+      var fs = 26;                       // мелкий шрифт: 18 строк × ~57px
 
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
       ctx.fillStyle = '#ffffff';
 
-      for (var r = 0; r < rows; r++){
-        var y = rowH * (r + 0.5) + rnd(-3, 3);
-        var xOff = rnd(0, cellW);
+      for (var r = 0; r < TEX_ROWS; r++){
+        var phrase = LOVE_TEXTS[r];
 
         ctx.save();
+        ctx.font = 'italic bold ' + fs + 'px Georgia, "Times New Roman", serif';
+        var mw = ctx.measureText(phrase).width;
+        var nRep = Math.max(1, Math.round(TEX_W / mw));
+        var cellW = TEX_W / nRep;
+        var scaleX = cellW / mw;
+
         ctx.beginPath();
         ctx.rect(0, rowH * r, TEX_W, rowH);
         ctx.clip();
+
+        var y = rowH * (r + 0.5) + rnd(-2, 2);
+        var xOff = rnd(0, cellW);
 
         ctx.translate(xOff, y);
         ctx.scale(scaleX, 1);
@@ -262,7 +311,7 @@
       return tex;
     }
 
-    var textTex = createDenseTextTexture();
+    var textTex = createTextAtlasTexture();
 
     /* ---------- Материал лент + мерцание + появление по времени ---------- */
     var shimmerUniform = { value: 0 };
@@ -311,41 +360,41 @@
         );
     };
 
-    /* ---------- Палитры ---------- */
+    /* ---------- Палитры: яркие и насыщенные ---------- */
     function hexToRgb(hex){
       var col = new THREE.Color(hex);
       return [col.r, col.g, col.b];
     }
 
     var redPalette = [
-      hexToRgb('#e62a45'),
-      hexToRgb('#cc1a33'),
-      hexToRgb('#ab1028'),
-      hexToRgb('#830819')
+      hexToRgb('#ff0030'),
+      hexToRgb('#ee0028'),
+      hexToRgb('#dd0020'),
+      hexToRgb('#cc0018')
     ];
     var purplePalette = [
-      hexToRgb('#b658ff'),
-      hexToRgb('#9230e0'),
-      hexToRgb('#7016b6'),
-      hexToRgb('#4a0d7e')
+      hexToRgb('#cc22ff'),
+      hexToRgb('#bb00ff'),
+      hexToRgb('#aa00ee'),
+      hexToRgb('#8800cc')
     ];
     var greenPalette = [
-      hexToRgb('#5cc463'),
-      hexToRgb('#3f9a48'),
-      hexToRgb('#2a7a34'),
-      hexToRgb('#18541f')
+      hexToRgb('#00ff44'),
+      hexToRgb('#00ee33'),
+      hexToRgb('#00cc22'),
+      hexToRgb('#00aa11')
     ];
     var centerRedPalette = [
-      hexToRgb('#5a0914'),
-      hexToRgb('#3f0610'),
-      hexToRgb('#2b040a'),
-      hexToRgb('#1a0205')
+      hexToRgb('#990022'),
+      hexToRgb('#770019'),
+      hexToRgb('#550011'),
+      hexToRgb('#330009')
     ];
     var centerPurplePalette = [
-      hexToRgb('#4a1060'),
-      hexToRgb('#330a44'),
-      hexToRgb('#20052e'),
-      hexToRgb('#13021c')
+      hexToRgb('#7700aa'),
+      hexToRgb('#550088'),
+      hexToRgb('#330066'),
+      hexToRgb('#220044')
     ];
 
     function makeSpiralColor(palette, gemChance, gemColor){
@@ -379,8 +428,9 @@
 
     /* ============================================================
        ЛЕНТА С НАКАПЛИВАЮЩИМСЯ ЗАТЕНЕНИЕМ + ВРЕМЯ ПОЯВЛЕНИЯ
+       SHADOW_LAYERS = 0 — без дублирования текста
        ============================================================ */
-    var SHADOW_LAYERS = 2;
+    var SHADOW_LAYERS = 0;
     var SHADOW_STEP = 0.010;
 
     function addRibbonLayer(arr, evalCurve, steps, widthFn, colorFn, normalOff, colorMul, delayFn){
@@ -391,7 +441,8 @@
       var prevT = null;
 
       var wMid = widthFn(0.5);
-      var density = 1 / (TEX_ASPECT * Math.max(0.015, wMid));
+      /* Плотность U подстраивается под V-диапазон языка */
+      var density = currentVHeight / (TEX_ASPECT * Math.max(0.005, wMid));
 
       for (var i = 0; i <= steps; i++){
         var t = i / steps;
@@ -441,14 +492,14 @@
 
         arr.pos.push(Lp[0], Lp[1], Lp[2]);
         arr.norm.push(N[0], N[1], N[2]);
-        arr.uv.push(uCoord, 0);
+        arr.uv.push(uCoord, currentVBase);
         arr.col.push(col[0], col[1], col[2]);
         arr.phase.push(ph);
         arr.delay.push(dl);
 
         arr.pos.push(Rp[0], Rp[1], Rp[2]);
         arr.norm.push(N[0], N[1], N[2]);
-        arr.uv.push(uCoord, 1);
+        arr.uv.push(uCoord, currentVBase + currentVHeight);
         arr.col.push(col[0], col[1], col[2]);
         arr.phase.push(ph);
         arr.delay.push(dl);
@@ -506,7 +557,7 @@
       var apothem = radius * Math.cos(Math.PI / nFaces) * 0.96;
       var halfW = radius * Math.sin(Math.PI / nFaces) * 0.96;
       var width = Math.max(0.02, halfW * 2);
-      var density = 1 / (TEX_ASPECT * width);
+      var density = currentVHeight / (TEX_ASPECT * width);
 
       for (var f = 0; f < nFaces; f++){
         var ang = phaseOff + (f / nFaces) * Math.PI * 2;
@@ -565,14 +616,14 @@
 
           arr.pos.push(Lp[0], Lp[1], Lp[2]);
           arr.norm.push(radial.x, radial.y, radial.z);
-          arr.uv.push(uCoord, 0);
+          arr.uv.push(uCoord, currentVBase);
           arr.col.push(col[0], col[1], col[2]);
           arr.phase.push(ph);
           arr.delay.push(dl);
 
           arr.pos.push(Rp[0], Rp[1], Rp[2]);
           arr.norm.push(radial.x, radial.y, radial.z);
-          arr.uv.push(uCoord, 1);
+          arr.uv.push(uCoord, currentVBase + currentVHeight);
           arr.col.push(col[0], col[1], col[2]);
           arr.phase.push(ph);
           arr.delay.push(dl);
@@ -818,12 +869,17 @@
 
     /* ============================================================
        СПИРАЛЬНЫЕ ЛЕНТЫ + ВРЕМЯ ПОЯВЛЕНИЯ
+       Лента тоньше (0.013–0.030) и витков больше — между витками
+       есть реальный зазор, текст мелкий и не наслаивается.
        ============================================================ */
     function addPetalSpiral(arr, surf, L, wid, isGerbera, colorFn, phase, delayFn){
-      var turns = isGerbera ? 1.35 : 1.25;
-      var steps = isGerbera ? 26 : 22;
+      /* Гербера: лепесток узкий (0.24–0.29), поэтому 5.5 витка с лентой 0.013
+         дают зазор ~0.005.
+         Гвоздика: лепесток шире (0.38–0.56), можно 7 витков с лентой 0.017. */
+      var turns = isGerbera ? 4.8 : 6.2;
+      var steps = isGerbera ? 100 : 110;
       var rStart = 0.97, rEnd = 0.12;
-      var baseW = isGerbera ? 0.150 : 0.140;
+      var baseW = isGerbera ? 0.055 : 0.060;
 
       var ptFn = surf.localPoint || surf.point;
 
@@ -850,10 +906,10 @@
     }
 
     function addLeafSpiral(arr, surf, L, wid, colorFn, phase, delayFn){
-      var turns = 1.45;
-      var steps = 24;
+      var turns = 5.0;
+      var steps = 80;
       var rStart = 0.95, rEnd = 0.12;
-      var baseW = 0.125;
+      var baseW = 0.030;
 
       var evalCurve = function(t){
         var r = rStart + (rEnd - rStart) * t;
@@ -927,14 +983,11 @@
 
     var HEAD_START = 2.90;
 
-    /* Появление лепестков в сложенном бутоне */
     var BUD_REVEAL_STAGGER = 0.012;
     var BUD_REVEAL_DUR = 0.55;
 
-    /* Пауза: бутон уже виден, но ещё закрыт */
     var BUD_DUR = 0.95;
 
-    /* Раскрытие лепестков */
     var OPEN_STAGGER = 0.018;
     var OPEN_DUR = 0.95;
 
@@ -946,6 +999,11 @@
     }
 
     function buildFlower(def, flowerIndex){
+      /* Свой язык для каждого цветка (по кругу) */
+      var langIndex = flowerIndex % TEX_ROWS;
+      currentVBase = langIndex / TEX_ROWS;
+      currentVHeight = 1 / TEX_ROWS;
+
       var fg = new THREE.Group();
       fg.position.copy(baseCommon);
       bouquetRoot.add(fg);
@@ -985,7 +1043,6 @@
 
       var fgRibbon = newRibbonArr();
 
-      /* Основной стебель: 5 граней, вертикальный текст, появление снизу вверх */
       var mainDelay = makeDelayFn(0.0, STEM_DUR);
       addStemFacets(
         fgRibbon,
@@ -997,7 +1054,6 @@
         mainDelay
       );
 
-      /* Ответвления: 3 грани, появляются после точки разделения */
       var subBranches = 2;
       for (var sb = 0; sb < subBranches; sb++){
         var tSplit = 0.30 + sb * 0.28 + rnd(-0.04, 0.04);
@@ -1035,7 +1091,6 @@
         );
       }
 
-      /* Листья: спирали по поверхности, появляются после своего места на стебле */
       for (var li = 0; li < def.leaves.length; li++){
         var tL = def.leaves[li];
         var lp = mainCurve.getPointAt(tL);
@@ -1205,7 +1260,6 @@
           }
         }
 
-        /* Более плотная серединка герберы: несколько спиралей */
         var centerBase =
           headStart + BUD_DUR +
           petalCounter * OPEN_STAGGER +
@@ -1221,9 +1275,9 @@
             0.29 - cs * 0.032,
             0.055,
             0.022 + cs * 0.004,
-            2.6 + cs * 0.45,
-            32,
-            0.105 - cs * 0.006,
+            7.0 + cs * 0.4,
+            60,
+            0.016 - cs * 0.002,
             shadedColorFn(centerRedColorFn, 0.95 * depthMul),
             def.phase + cs * (Math.PI * 2 / centerCount),
             cDelay
@@ -1278,9 +1332,9 @@
             0.14 - cs2 * 0.03,
             0.03,
             0.008 + cs2 * 0.003,
-            2.1 + cs2 * 0.4,
-            24,
-            0.078 - cs2 * 0.006,
+            6.0 + cs2 * 0.3,
+            50,
+            0.014 - cs2 * 0.002,
             shadedColorFn(centerPurpleColorFn, 0.92 * depthMul),
             def.phase + cs2 * Math.PI,
             cDelay2
@@ -1307,16 +1361,21 @@
     }
 
     /* ============================================================
-       КАМЕРА / ЗУМ
+       КАМЕРА / ЗУМ / ПАНОРАМА
        ============================================================ */
     var zoomFactor = 1.0;
     var MIN_ZOOM = 0.09;
     var MAX_ZOOM = 2.20;
 
+    /* Панорама (смена центра зумирования), мировые единицы */
+    var panX = 0, panY = 0;
+    var MAX_PAN = 4.0;
+
     var frontFlowerLocal = new THREE.Vector3(0.72, 0.04, 1.14);
     var baseTarget = new THREE.Vector3(0, -0.18, 0);
     var tmpTarget = new THREE.Vector3();
     var tmpFront = new THREE.Vector3();
+    var focusTmp = new THREE.Vector3();
 
     function computeBaseDist(){
       var w = window.innerWidth;
@@ -1340,7 +1399,11 @@
       }
 
       tmpFront.copy(frontFlowerLocal).applyMatrix4(bouquetRoot.matrix);
-      tmpTarget.copy(baseTarget).lerp(tmpFront, t);
+      focusTmp.copy(baseTarget).lerp(tmpFront, t);
+
+      tmpTarget.copy(focusTmp);
+      tmpTarget.x += panX;
+      tmpTarget.y += panY;
 
       camera.position.set(
         tmpTarget.x,
@@ -1384,19 +1447,43 @@
 
     var activeTouches = {};
     var lastPinchDist = 0;
+    var lastPinchMidX = 0, lastPinchMidY = 0;
 
     function getTouchCount(){
       return Object.keys(activeTouches).length;
     }
 
-    function getPinchDist(){
+    function getPinchData(){
       var keys = Object.keys(activeTouches);
-      if (keys.length < 2) return 0;
+      if (keys.length < 2) return null;
       var t1 = activeTouches[keys[0]];
       var t2 = activeTouches[keys[1]];
       var dx = t1.x - t2.x;
       var dy = t1.y - t2.y;
-      return Math.sqrt(dx*dx + dy*dy);
+      return {
+        dist: Math.sqrt(dx*dx + dy*dy),
+        midX: (t1.x + t2.x) * 0.5,
+        midY: (t1.y + t2.y) * 0.5
+      };
+    }
+
+    function screenPxToWorld(px){
+      var baseDist = computeBaseDist();
+      var dist = baseDist * zoomFactor;
+      var fovRad = camera.fov * Math.PI / 180;
+      var worldPerPx = (2 * dist * Math.tan(fovRad / 2)) / window.innerHeight;
+      return px * worldPerPx;
+    }
+
+    function applyPan(dx, dy){
+      panX -= screenPxToWorld(dx);
+      panY += screenPxToWorld(dy);
+
+      var mag = Math.sqrt(panX*panX + panY*panY);
+      if (mag > MAX_PAN){
+        panX *= MAX_PAN / mag;
+        panY *= MAX_PAN / mag;
+      }
     }
 
     canvas.addEventListener('touchstart', function(e){
@@ -1408,7 +1495,9 @@
           var t = e.touches[i];
           activeTouches[t.identifier] = { x: t.clientX, y: t.clientY };
         }
-        lastPinchDist = getPinchDist();
+        var pd = getPinchData();
+        if (pd){ lastPinchDist = pd.dist; lastPinchMidX = pd.midX; lastPinchMidY = pd.midY; }
+        else { lastPinchDist = 0; }
       } else if (e.touches.length === 1){
         dragging = true;
         lastPX = e.touches[0].clientX;
@@ -1428,12 +1517,21 @@
           var t = e.touches[i];
           activeTouches[t.identifier] = { x: t.clientX, y: t.clientY };
         }
-        var dist = getPinchDist();
-        if (lastPinchDist > 8 && dist > 8){
-          var ratio = lastPinchDist / dist;
-          zoomFactor = clamp(zoomFactor * Math.pow(ratio, 1.12), MIN_ZOOM, MAX_ZOOM);
+        var pd = getPinchData();
+        if (pd){
+          if (lastPinchDist > 8 && pd.dist > 8){
+            var ratio = lastPinchDist / pd.dist;
+            zoomFactor = clamp(zoomFactor * Math.pow(ratio, 1.12), MIN_ZOOM, MAX_ZOOM);
+          }
+          var mdx = pd.midX - lastPinchMidX;
+          var mdy = pd.midY - lastPinchMidY;
+          if (mdx !== 0 || mdy !== 0){
+            applyPan(mdx, mdy);
+          }
+          lastPinchDist = pd.dist;
+          lastPinchMidX = pd.midX;
+          lastPinchMidY = pd.midY;
         }
-        lastPinchDist = dist;
       } else if (e.touches.length === 1 && dragging){
         e.preventDefault();
         var t1 = e.touches[0];
@@ -1462,6 +1560,9 @@
         lastPX = e.touches[0].clientX;
         lastPY = e.touches[0].clientY;
         lastPinchDist = 0;
+      } else if (e.touches.length >= 2){
+        var pd = getPinchData();
+        if (pd){ lastPinchDist = pd.dist; lastPinchMidX = pd.midX; lastPinchMidY = pd.midY; }
       }
     }
     canvas.addEventListener('touchend', onTouchEnd, { passive: false });
@@ -1483,9 +1584,13 @@
       lastPX = e.clientX;
       lastPY = e.clientY;
 
-      yaw += dx * 0.0065;
-      pitch = clamp(pitch + dy * 0.0035, -0.35, 0.35);
-      yawVel = clamp(dx * 0.55, -3.2, 3.2);
+      if (e.shiftKey || e.buttons === 2){
+        applyPan(dx, dy);
+      } else {
+        yaw += dx * 0.0065;
+        pitch = clamp(pitch + dy * 0.0035, -0.35, 0.35);
+        yawVel = clamp(dx * 0.55, -3.2, 3.2);
+      }
     });
 
     function endPointer(e){
@@ -1495,6 +1600,8 @@
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
     canvas.addEventListener('pointerleave', endPointer);
+
+    canvas.addEventListener('contextmenu', function(e){ e.preventDefault(); });
 
     canvas.addEventListener('wheel', function(e){
       e.preventDefault();
@@ -1510,8 +1617,44 @@
       replayBtn.addEventListener('click', function(){
         animStartTime = performance.now();
         revealUniform.value = 0;
+        panX = 0; panY = 0;
       });
     }
+
+    /* ---------- Музыка ---------- */
+    var bgm = document.getElementById('bgm');
+    var musicBtn = document.getElementById('musicBtn');
+    var musicOn = false;
+    var musicAutoTried = false;
+
+    function playMusic(){
+      if (!bgm) return;
+      bgm.play().then(function(){
+        musicOn = true;
+        if (musicBtn) musicBtn.textContent = '♫ стоп';
+      }).catch(function(){
+        if (musicBtn) musicBtn.textContent = '♪ музыка';
+      });
+    }
+    function stopMusic(){
+      if (!bgm) return;
+      bgm.pause();
+      musicOn = false;
+      if (musicBtn) musicBtn.textContent = '♪ музыка';
+    }
+    if (musicBtn){
+      musicBtn.addEventListener('click', function(e){
+        e.stopPropagation();
+        if (musicOn) stopMusic(); else playMusic();
+      });
+    }
+    function autoStartMusic(){
+      if (musicAutoTried) return;
+      musicAutoTried = true;
+      if (!musicOn) playMusic();
+    }
+    canvas.addEventListener('pointerdown', autoStartMusic);
+    canvas.addEventListener('touchstart', autoStartMusic, { passive: true });
 
     /* ============================================================
        АНИМАЦИЯ

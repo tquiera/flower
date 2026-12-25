@@ -20,6 +20,24 @@
     width:100%;height:100%;
     outline:none;
   }
+  #replayBtn{
+    position:fixed;
+    top:max(14px, env(safe-area-inset-top, 14px));
+    left:50%;
+    transform:translateX(-50%);
+    z-index:40;
+    padding:10px 18px;
+    border-radius:999px;
+    border:1px solid rgba(200,160,255,0.55);
+    background:rgba(24,16,38,0.78);
+    color:#f3e9ff;
+    font:italic 15px Georgia, "Times New Roman", serif;
+    letter-spacing:0.06em;
+    cursor:pointer;
+    backdrop-filter:blur(6px);
+    -webkit-backdrop-filter:blur(6px);
+  }
+  #replayBtn:active{ transform:translateX(-50%) scale(0.96); }
   #msg{
     position:fixed;
     left:50%; top:50%;
@@ -51,6 +69,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<button id="replayBtn" type="button">↻ повторить</button>
 <div id="loading">загрузка…</div>
 <div id="msg"></div>
 
@@ -119,9 +138,6 @@
     }
   }
 
-  /* ============================================================
-     ЗАПУСК
-     ============================================================ */
   function start(){
 
     var canvas = document.getElementById('c');
@@ -136,23 +152,23 @@
     renderer.outputEncoding = THREE.sRGBEncoding;
 
     var scene = new THREE.Scene();
-    var camera = new THREE.PerspectiveCamera(46, 1, 0.1, 140);
+    var camera = new THREE.PerspectiveCamera(46, 1, 0.05, 140);
     camera.position.set(0, 0.05, 9.8);
     camera.lookAt(0, -0.18, 0);
 
     /* ---------- Свет ---------- */
-    scene.add(new THREE.AmbientLight(0xffffff, 0.95));
-    scene.add(new THREE.HemisphereLight(0xfff0ff, 0x220a18, 0.55));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.42));
+    scene.add(new THREE.HemisphereLight(0xffeaff, 0x1c0814, 0.28));
 
-    var keyLight = new THREE.DirectionalLight(0xfff6ee, 1.15);
-    keyLight.position.set(3.6, 6.0, 7.8);
+    var keyLight = new THREE.DirectionalLight(0xfff4e8, 1.70);
+    keyLight.position.set(3.6, 6.2, 7.8);
     scene.add(keyLight);
 
-    var fillLight = new THREE.DirectionalLight(0xaec6ff, 0.65);
+    var fillLight = new THREE.DirectionalLight(0xaec6ff, 0.34);
     fillLight.position.set(-5.6, 2.4, 5.0);
     scene.add(fillLight);
 
-    var rimLight = new THREE.DirectionalLight(0xff9ed4, 0.50);
+    var rimLight = new THREE.DirectionalLight(0xff9ed4, 0.38);
     rimLight.position.set(0.2, 4.5, -7.2);
     scene.add(rimLight);
 
@@ -186,13 +202,11 @@
     }
 
     /* ============================================================
-       ТЕКСТУРА: МНОГО МЕЛКИХ СТРОК "love you Kate "
-       2048 × 512, 4 строки × несколько повторений по горизонтали.
-       Белый текст на прозрачном фоне, бесшовно по горизонтали.
+       ТЕКСТУРА: 3 КРУПНЫХ СТРОКИ "love you Kate "
        ============================================================ */
     var TEX_W = 2048;
-    var TEX_H = 512;
-    var TEX_ASPECT = TEX_W / TEX_H; // 4.0
+    var TEX_H = 1024;
+    var TEX_ASPECT = TEX_W / TEX_H; // 2.0
 
     function createDenseTextTexture(){
       var c = document.createElement('canvas');
@@ -202,11 +216,10 @@
       ctx.clearRect(0, 0, TEX_W, TEX_H);
 
       var phrase = 'love you Kate ';
-      var rows = 4;
+      var rows = 3;
       var rowH = TEX_H / rows;
 
-      // Подбираем размер шрифта так, чтобы строка была чёткой и мелкой
-      var fs = 74;
+      var fs = 150;
       ctx.font = 'italic bold ' + fs + 'px Georgia, "Times New Roman", serif';
       var mw = ctx.measureText(phrase).width;
       var nRep = Math.max(2, Math.round(TEX_W / mw));
@@ -218,7 +231,7 @@
       ctx.fillStyle = '#ffffff';
 
       for (var r = 0; r < rows; r++){
-        var y = rowH * (r + 0.5) + rnd(-2, 2);
+        var y = rowH * (r + 0.5) + rnd(-3, 3);
         var xOff = rnd(0, cellW);
 
         ctx.save();
@@ -229,7 +242,6 @@
         ctx.translate(xOff, y);
         ctx.scale(scaleX, 1);
 
-        // Рисуем с запасом в обе стороны для бесшовного зацикливания
         for (var k = -1; k <= nRep + 1; k++){
           ctx.fillText(phrase, k * mw, 0);
         }
@@ -252,17 +264,52 @@
 
     var textTex = createDenseTextTexture();
 
-    /* ---------- Материал лент: только текст, без сплошных трубок ---------- */
+    /* ---------- Материал лент + мерцание + появление по времени ---------- */
+    var shimmerUniform = { value: 0 };
+    var revealUniform = { value: 0 };
+
     var ribbonMat = new THREE.MeshLambertMaterial({
       map: textTex,
       vertexColors: true,
-      alphaTest: 0.16,
+      alphaTest: 0.20,
       transparent: false,
       depthWrite: true,
       depthTest: true,
       side: THREE.DoubleSide,
-      emissive: 0x18121e
+      emissive: 0x0e0a12
     });
+
+    ribbonMat.onBeforeCompile = function(shader){
+      shader.uniforms.uTime = shimmerUniform;
+      shader.uniforms.uRevealTime = revealUniform;
+
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nattribute float aPhase;\nattribute float aDelay;\nvarying float vPhase;\nvarying float vDelay;'
+        )
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvPhase = aPhase;\nvDelay = aDelay;'
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float uTime;\nuniform float uRevealTime;\nvarying float vPhase;\nvarying float vDelay;'
+        )
+        .replace(
+          '#include <clipping_planes_fragment>',
+          '#include <clipping_planes_fragment>\nif (uRevealTime < vDelay) discard;'
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\n' +
+          'float tw = pow(max(0.0, sin(uTime * 2.0 + vPhase * 6.2831)), 26.0);\n' +
+          'float shim = tw * 0.70;\n' +
+          'totalEmissiveRadiance += vec3(1.0, 0.90, 0.74) * shim;\n'
+        );
+    };
 
     /* ---------- Палитры ---------- */
     function hexToRgb(hex){
@@ -271,41 +318,39 @@
     }
 
     var redPalette = [
-      hexToRgb('#ff4766'),
-      hexToRgb('#e81b3a'),
-      hexToRgb('#b60625'),
-      hexToRgb('#7d0016')
+      hexToRgb('#e62a45'),
+      hexToRgb('#cc1a33'),
+      hexToRgb('#ab1028'),
+      hexToRgb('#830819')
     ];
     var purplePalette = [
-      hexToRgb('#ee90ff'),
-      hexToRgb('#c058ff'),
-      hexToRgb('#8422d8'),
-      hexToRgb('#480e7c')
+      hexToRgb('#b658ff'),
+      hexToRgb('#9230e0'),
+      hexToRgb('#7016b6'),
+      hexToRgb('#4a0d7e')
     ];
     var greenPalette = [
-      hexToRgb('#a8ff9e'),
-      hexToRgb('#63dd6c'),
-      hexToRgb('#31963c'),
-      hexToRgb('#16561f')
+      hexToRgb('#5cc463'),
+      hexToRgb('#3f9a48'),
+      hexToRgb('#2a7a34'),
+      hexToRgb('#18541f')
     ];
     var centerRedPalette = [
-      hexToRgb('#ffd67a'),
-      hexToRgb('#e84c5c'),
-      hexToRgb('#941224'),
-      hexToRgb('#35050c')
+      hexToRgb('#5a0914'),
+      hexToRgb('#3f0610'),
+      hexToRgb('#2b040a'),
+      hexToRgb('#1a0205')
     ];
     var centerPurplePalette = [
-      hexToRgb('#ffd67a'),
-      hexToRgb('#ba5cff'),
-      hexToRgb('#621698'),
-      hexToRgb('#230436')
+      hexToRgb('#4a1060'),
+      hexToRgb('#330a44'),
+      hexToRgb('#20052e'),
+      hexToRgb('#13021c')
     ];
 
-    function makeSpiralColor(palette, gemChance){
+    function makeSpiralColor(palette, gemChance, gemColor){
       return function(t){
-        if (Math.random() < gemChance){
-          return [1.0, 0.97, 0.88];
-        }
+        if (Math.random() < gemChance) return gemColor;
         var idxF = clamp(t, 0, 0.999) * (palette.length - 1);
         var i0 = Math.floor(idxF);
         var i1 = Math.min(palette.length - 1, i0 + 1);
@@ -319,16 +364,26 @@
       };
     }
 
-    var redColorFn = makeSpiralColor(redPalette, 0.055);
-    var purpleColorFn = makeSpiralColor(purplePalette, 0.055);
-    var greenColorFn = makeSpiralColor(greenPalette, 0.045);
-    var centerRedColorFn = makeSpiralColor(centerRedPalette, 0.09);
-    var centerPurpleColorFn = makeSpiralColor(centerPurplePalette, 0.09);
+    function shadedColorFn(baseFn, mul){
+      return function(t){
+        var c = baseFn(t);
+        return [c[0] * mul, c[1] * mul, c[2] * mul];
+      };
+    }
+
+    var redColorFn = makeSpiralColor(redPalette, 0.020, [1.0, 0.72, 0.66]);
+    var purpleColorFn = makeSpiralColor(purplePalette, 0.020, [0.92, 0.76, 1.0]);
+    var greenColorFn = makeSpiralColor(greenPalette, 0.012, [0.78, 1.0, 0.74]);
+    var centerRedColorFn = makeSpiralColor(centerRedPalette, 0.030, [0.90, 0.55, 0.45]);
+    var centerPurpleColorFn = makeSpiralColor(centerPurplePalette, 0.030, [0.85, 0.55, 1.0]);
 
     /* ============================================================
-       ДОБАВЛЕНИЕ 3D-ЛЕНТЫ С ТЕКСТОМ
+       ЛЕНТА С НАКАПЛИВАЮЩИМСЯ ЗАТЕНЕНИЕМ + ВРЕМЯ ПОЯВЛЕНИЯ
        ============================================================ */
-    function addRibbon(arr, evalCurve, steps, widthFn, colorFn){
+    var SHADOW_LAYERS = 2;
+    var SHADOW_STEP = 0.010;
+
+    function addRibbonLayer(arr, evalCurve, steps, widthFn, colorFn, normalOff, colorMul, delayFn){
       if (steps < 2) return;
       var baseVert = arr.pos.length / 3;
       var accumLen = 0;
@@ -367,22 +422,36 @@
         var S = norm3(cross3(N, T));
         if (!isFinite(S[0]) || len3(S) < 1e-7) S = norm3(cross3(T, N));
 
+        var Poff = [
+          P[0] - N[0] * normalOff,
+          P[1] - N[1] * normalOff,
+          P[2] - N[2] * normalOff
+        ];
+
         var hw = widthFn(t) * 0.5;
-        var Lp = [P[0] - S[0]*hw, P[1] - S[1]*hw, P[2] - S[2]*hw];
-        var Rp = [P[0] + S[0]*hw, P[1] + S[1]*hw, P[2] + S[2]*hw];
+        var Lp = [Poff[0] - S[0]*hw, Poff[1] - S[1]*hw, Poff[2] - S[2]*hw];
+        var Rp = [Poff[0] + S[0]*hw, Poff[1] + S[1]*hw, Poff[2] + S[2]*hw];
 
         var col = colorFn(t);
+        col = [col[0]*colorMul, col[1]*colorMul, col[2]*colorMul];
+
         var uCoord = accumLen * density;
+        var ph = Math.random() * Math.PI * 2;
+        var dl = delayFn ? delayFn(t) : 0;
 
         arr.pos.push(Lp[0], Lp[1], Lp[2]);
         arr.norm.push(N[0], N[1], N[2]);
         arr.uv.push(uCoord, 0);
         arr.col.push(col[0], col[1], col[2]);
+        arr.phase.push(ph);
+        arr.delay.push(dl);
 
         arr.pos.push(Rp[0], Rp[1], Rp[2]);
         arr.norm.push(N[0], N[1], N[2]);
         arr.uv.push(uCoord, 1);
         arr.col.push(col[0], col[1], col[2]);
+        arr.phase.push(ph);
+        arr.delay.push(dl);
 
         if (i < steps){
           var a = baseVert + i * 2;
@@ -394,8 +463,19 @@
       }
     }
 
+    function addRibbon(arr, evalCurve, steps, widthFn, colorFn, delayFn){
+      for (var l = 0; l <= SHADOW_LAYERS; l++){
+        var mul = (l === 0) ? 1 : Math.pow(0.67, l);
+        var off = (l === 0) ? 0 : l * SHADOW_STEP;
+        var layerDelay = delayFn
+          ? function(t){ return delayFn(t) + l * 0.025; }
+          : null;
+        addRibbonLayer(arr, evalCurve, steps, widthFn, colorFn, off, mul, layerDelay);
+      }
+    }
+
     function newRibbonArr(){
-      return { pos: [], norm: [], uv: [], col: [], idx: [] };
+      return { pos: [], norm: [], uv: [], col: [], idx: [], phase: [], delay: [] };
     }
 
     function buildRibbonMesh(arr, mat, parent){
@@ -405,6 +485,8 @@
       geo.setAttribute('normal', new THREE.Float32BufferAttribute(arr.norm, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(arr.uv, 2));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(arr.col, 3));
+      geo.setAttribute('aPhase', new THREE.Float32BufferAttribute(arr.phase, 1));
+      geo.setAttribute('aDelay', new THREE.Float32BufferAttribute(arr.delay, 1));
       geo.setIndex(arr.idx);
       geo.computeBoundingSphere();
 
@@ -415,7 +497,110 @@
     }
 
     /* ============================================================
-       ПОВЕРХНОСТИ ЛЕПЕСТКОВ (ЛОКАЛЬНЫЕ, В СИСТЕМЕ ГОЛОВКИ)
+       ГРАНЁНЫЕ ВЕТОЧКИ + ВРЕМЯ ПОЯВЛЕНИЯ
+       ============================================================ */
+    function addStemFacetLayer(arr, curve, radius, nFaces, colorFn, phaseOff, normalOff, colorMul, delayFn){
+      var len = curve.getLength();
+      var steps = Math.round(clamp(len / 0.055, 8, 70));
+
+      var apothem = radius * Math.cos(Math.PI / nFaces) * 0.96;
+      var halfW = radius * Math.sin(Math.PI / nFaces) * 0.96;
+      var width = Math.max(0.02, halfW * 2);
+      var density = 1 / (TEX_ASPECT * width);
+
+      for (var f = 0; f < nFaces; f++){
+        var ang = phaseOff + (f / nFaces) * Math.PI * 2;
+        var ca = Math.cos(ang), sa = Math.sin(ang);
+
+        var baseVert = arr.pos.length / 3;
+        var accumLen = 0;
+        var prevPos = null;
+
+        for (var i = 0; i <= steps; i++){
+          var t = i / steps;
+          var P = curve.getPointAt(clamp(t, 0, 1));
+          var T = curve.getTangentAt(clamp(t, 0, 1)).normalize();
+
+          var ref = (Math.abs(T.y) > 0.92) ? X_AXIS : Y_AXIS;
+          var B1 = new THREE.Vector3().crossVectors(T, ref).normalize();
+          var B2 = new THREE.Vector3().crossVectors(B1, T).normalize();
+
+          var radial = new THREE.Vector3()
+            .copy(B1).multiplyScalar(ca)
+            .addScaledVector(B2, sa)
+            .normalize();
+
+          var around = new THREE.Vector3()
+            .copy(B1).multiplyScalar(-sa)
+            .addScaledVector(B2, ca)
+            .normalize();
+
+          var rFace = apothem - normalOff;
+          var center = new THREE.Vector3(
+            P.x + radial.x * rFace,
+            P.y + radial.y * rFace,
+            P.z + radial.z * rFace
+          );
+
+          if (prevPos) accumLen += center.distanceTo(prevPos);
+          prevPos = center.clone();
+
+          var Lp = [
+            center.x - around.x * halfW,
+            center.y - around.y * halfW,
+            center.z - around.z * halfW
+          ];
+          var Rp = [
+            center.x + around.x * halfW,
+            center.y + around.y * halfW,
+            center.z + around.z * halfW
+          ];
+
+          var col = colorFn(t);
+          col = [col[0]*colorMul, col[1]*colorMul, col[2]*colorMul];
+
+          var uCoord = accumLen * density;
+          var ph = Math.random() * Math.PI * 2;
+          var dl = delayFn ? delayFn(t) : 0;
+
+          arr.pos.push(Lp[0], Lp[1], Lp[2]);
+          arr.norm.push(radial.x, radial.y, radial.z);
+          arr.uv.push(uCoord, 0);
+          arr.col.push(col[0], col[1], col[2]);
+          arr.phase.push(ph);
+          arr.delay.push(dl);
+
+          arr.pos.push(Rp[0], Rp[1], Rp[2]);
+          arr.norm.push(radial.x, radial.y, radial.z);
+          arr.uv.push(uCoord, 1);
+          arr.col.push(col[0], col[1], col[2]);
+          arr.phase.push(ph);
+          arr.delay.push(dl);
+
+          if (i < steps){
+            var a = baseVert + i * 2;
+            var b = a + 1;
+            var c2 = a + 2;
+            var d = a + 3;
+            arr.idx.push(a, c2, b, b, c2, d);
+          }
+        }
+      }
+    }
+
+    function addStemFacets(arr, curve, radius, nFaces, colorFn, phaseOff, delayFn){
+      for (var l = 0; l <= SHADOW_LAYERS; l++){
+        var mul = (l === 0) ? 1 : Math.pow(0.67, l);
+        var off = (l === 0) ? 0 : l * SHADOW_STEP;
+        var layerDelay = delayFn
+          ? function(t){ return delayFn(t) + l * 0.025; }
+          : null;
+        addStemFacetLayer(arr, curve, radius, nFaces, colorFn, phaseOff, off, mul, layerDelay);
+      }
+    }
+
+    /* ============================================================
+       ПОВЕРХНОСТИ
        ============================================================ */
     function makePetalSurfLocal(isGerbera, L, wid, Yp, rStart, roll, zOff){
       var yp = norm3(Yp);
@@ -485,9 +670,109 @@
       return { point: point, normalAt: normalAt };
     }
 
-    /* ============================================================
-       ПОВЕРХНОСТЬ ЛИСТА (В ЛОКАЛЬНЫХ КООРДИНАТАХ СТЕБЛЯ)
-       ============================================================ */
+    /* ---------- Лепесток относительно собственного основания ---------- */
+    function makePetalSurfRelative(isGerbera, L, wid, Yp, rStart, roll, zOff){
+      var yp = norm3(Yp);
+      var ref = (Math.abs(yp[2]) > 0.92) ? [1, 0, 0] : [0, 0, 1];
+      var x0 = cross3(ref, yp);
+      if (len3(x0) < 1e-6) x0 = [1, 0, 0];
+      x0 = norm3(x0);
+      var z0 = norm3(cross3(yp, x0));
+
+      var c = Math.cos(roll), s = Math.sin(roll);
+      var xp = rotPerp(x0, yp, c, s);
+      var zp = rotPerp(z0, yp, c, s);
+
+      var pivot = [
+        yp[0] * rStart,
+        yp[1] * rStart,
+        yp[2] * rStart + (zOff || 0)
+      ];
+
+      function profile(v){
+        var vv = clamp(v, 0.001, 1.0);
+        if (isGerbera){
+          if (vv <= 0.72){
+            return 0.16 + 0.84 * Math.pow(
+              Math.sin((vv / 0.72) * Math.PI * 0.5), 0.70
+            );
+          }
+          var cc = (vv - 0.72) / 0.28;
+          return Math.pow(
+            Math.max(0, 1 - Math.pow(Math.min(1, cc), 2.6)), 0.45
+          );
+        }
+        return 0.20 + 0.80 * Math.pow(vv, 0.58);
+      }
+
+      function localPoint(lat, v){
+        var vv = clamp(v, 0.002, 0.995);
+        var prof = profile(vv);
+        var halfW = 0.5 * wid * prof;
+        var x = clamp(lat, -1, 1) * halfW;
+        var along = vv * L;
+
+        var cup, arch, tipCurl;
+        if (isGerbera){
+          cup = 0.26 * (lat*lat - 0.30) * prof *
+                Math.sin(vv * Math.PI * 0.9 + 0.08);
+          arch = 0.18 * Math.sin(vv * Math.PI);
+          tipCurl = -0.07 * Math.pow(vv, 3.0);
+        } else {
+          cup = 0.22 * (lat*lat - 0.35) * vv;
+          var softWave =
+            0.13 * Math.cos(lat * Math.PI * 2.2 + 0.4) * vv * vv;
+          arch = 0.12 * Math.sin(vv * Math.PI);
+          cup += softWave;
+          tipCurl = 0;
+          along += 0.03 * Math.sin(lat * Math.PI * 2.2 + 0.6) *
+                   Math.pow(vv, 2.8) * L;
+        }
+
+        var zDisp = cup + arch + tipCurl;
+
+        return [
+          yp[0]*along + xp[0]*x + zp[0]*zDisp,
+          yp[1]*along + xp[1]*x + zp[1]*zDisp,
+          yp[2]*along + xp[2]*x + zp[2]*zDisp
+        ];
+      }
+
+      function point(lat, v){
+        var p = localPoint(lat, v);
+        return [
+          pivot[0] + p[0],
+          pivot[1] + p[1],
+          pivot[2] + p[2]
+        ];
+      }
+
+      function normalAt(lat, v){
+        var e = 0.03;
+        var dU = sub3(
+          localPoint(lat + e, v),
+          localPoint(lat - e, v)
+        );
+        var dV = sub3(
+          localPoint(lat, v + e),
+          localPoint(lat, v - e)
+        );
+        var N = norm3(cross3(dV, dU));
+        if (!isFinite(N[0]) || len3(N) < 1e-6) N = zp;
+        return N;
+      }
+
+      return {
+        point: point,
+        localPoint: localPoint,
+        normalAt: normalAt,
+        pivot: pivot,
+        yp: yp,
+        xp: xp,
+        zp: zp
+      };
+    }
+
     function makeLeafSurfFG(L, wid, quat, basePos){
       function localPoint(lat, v){
         var vv = clamp(v, 0.002, 1.0);
@@ -532,24 +817,52 @@
     }
 
     /* ============================================================
-       СПИРАЛЬНЫЕ ЛЕНТЫ НА ЛЕПЕСТКАХ, ЛИСТЬЯХ, СТЕБЛЯХ, СЕРЕДИНКАХ
+       СПИРАЛЬНЫЕ ЛЕНТЫ + ВРЕМЯ ПОЯВЛЕНИЯ
        ============================================================ */
+    function addPetalSpiral(arr, surf, L, wid, isGerbera, colorFn, phase, delayFn){
+      var turns = isGerbera ? 1.35 : 1.25;
+      var steps = isGerbera ? 26 : 22;
+      var rStart = 0.97, rEnd = 0.12;
+      var baseW = isGerbera ? 0.150 : 0.140;
 
-    /* Спираль на лепестке: от внешнего края к середине лепестка */
-    function addPetalSpiral(arr, surf, L, wid, isGerbera, colorFn, phase){
-      var turns = isGerbera ? 2.55 : 2.15;
-      var steps = isGerbera ? 40 : 32;
-      var rStart = 0.98, rEnd = 0.05;
-      var baseW = isGerbera ? 0.128 : 0.120;
+      var ptFn = surf.localPoint || surf.point;
 
       var evalCurve = function(t){
         var r = rStart + (rEnd - rStart) * t;
         var ang = phase + t * turns * Math.PI * 2;
 
-        var v = 0.50 + r * Math.sin(ang) * 0.46;
-        v = clamp(v, 0.035, 0.965);
-        var lat = r * Math.cos(ang) * 0.94;
-        lat = clamp(lat, -0.98, 0.98);
+        var v = 0.50 + r * Math.sin(ang) * 0.44;
+        v = clamp(v, 0.05, 0.95);
+        var lat = r * Math.cos(ang) * 0.90;
+        lat = clamp(lat, -0.96, 0.96);
+
+        return {
+          pos: ptFn(lat, v),
+          normal: surf.normalAt(lat, v)
+        };
+      };
+
+      var widthFn = function(t){
+        return baseW * (0.86 + 0.14 * Math.sin(t * Math.PI));
+      };
+
+      addRibbon(arr, evalCurve, steps, widthFn, colorFn, delayFn);
+    }
+
+    function addLeafSpiral(arr, surf, L, wid, colorFn, phase, delayFn){
+      var turns = 1.45;
+      var steps = 24;
+      var rStart = 0.95, rEnd = 0.12;
+      var baseW = 0.125;
+
+      var evalCurve = function(t){
+        var r = rStart + (rEnd - rStart) * t;
+        var ang = phase + t * turns * Math.PI * 2;
+
+        var v = 0.50 + r * Math.sin(ang) * 0.44;
+        v = clamp(v, 0.05, 0.95);
+        var lat = r * Math.cos(ang) * 0.90;
+        lat = clamp(lat, -0.96, 0.96);
 
         return {
           pos: surf.point(lat, v),
@@ -561,85 +874,10 @@
         return baseW * (0.86 + 0.14 * Math.sin(t * Math.PI));
       };
 
-      addRibbon(arr, evalCurve, steps, widthFn, colorFn);
+      addRibbon(arr, evalCurve, steps, widthFn, colorFn, delayFn);
     }
 
-    /* Спираль на листе: от внешнего контура к середине листа */
-    function addLeafSpiral(arr, surf, L, wid, colorFn, phase){
-      var turns = 2.35;
-      var steps = 34;
-      var rStart = 0.96, rEnd = 0.06;
-      var baseW = 0.112;
-
-      var evalCurve = function(t){
-        var r = rStart + (rEnd - rStart) * t;
-        var ang = phase + t * turns * Math.PI * 2;
-
-        var v = 0.50 + r * Math.sin(ang) * 0.45;
-        v = clamp(v, 0.03, 0.96);
-        var lat = r * Math.cos(ang) * 0.93;
-        lat = clamp(lat, -0.97, 0.97);
-
-        return {
-          pos: surf.point(lat, v),
-          normal: surf.normalAt(lat, v)
-        };
-      };
-
-      var widthFn = function(t){
-        return baseW * (0.86 + 0.14 * Math.sin(t * Math.PI));
-      };
-
-      addRibbon(arr, evalCurve, steps, widthFn, colorFn);
-    }
-
-    /* Плотная геликоидальная обмотка стебля ТОЛЬКО из зелёных слов.
-       Вызывается несколько раз с разными phaseOffset, чтобы сформировать
-       плотный цилиндр из текста без сплошной подложки. */
-    function addStemHelix(arr, curve, radius, colorFn, phaseOffset){
-      var len = curve.getLength();
-      var baseW = Math.max(0.095, radius * 2.95);
-      var pitch = baseW * 0.66;
-      var turns = Math.max(2.5, len / pitch);
-
-      var circum = 2 * Math.PI * radius * 1.08;
-      var arcPerTurn = Math.sqrt(circum * circum + pitch * pitch);
-      var totalArc = turns * arcPerTurn;
-      var steps = Math.round(clamp(totalArc / 0.038, 28, 280));
-
-      var evalCurve = function(t){
-        var u = clamp(t, 0, 1);
-        var P = curve.getPointAt(u);
-        var T = curve.getTangentAt(u).normalize();
-
-        var ref = (Math.abs(T.y) > 0.92) ? X_AXIS : Y_AXIS;
-        var B1 = new THREE.Vector3().crossVectors(T, ref).normalize();
-        var B2 = new THREE.Vector3().crossVectors(B1, T).normalize();
-
-        var ang = phaseOffset + u * turns * Math.PI * 2;
-        var ca = Math.cos(ang), sa = Math.sin(ang);
-
-        var radial = new THREE.Vector3()
-          .copy(B1).multiplyScalar(ca)
-          .addScaledVector(B2, sa)
-          .normalize();
-
-        var posV = P.clone().addScaledVector(radial, radius * 1.08);
-        return {
-          pos: [posV.x, posV.y, posV.z],
-          normal: [radial.x, radial.y, radial.z]
-        };
-      };
-
-      var widthFn = function(t){
-        return baseW * (0.94 + 0.06 * Math.sin(t * Math.PI));
-      };
-
-      addRibbon(arr, evalCurve, steps, widthFn, colorFn);
-    }
-
-    /* Спираль в серединке цветка */
-    function addCenterSpiral(arr, radius, domeH, zBase, turns, steps, baseW, colorFn, phase){
+    function addCenterSpiral(arr, radius, domeH, zBase, turns, steps, baseW, colorFn, phase, delayFn){
       var evalCurve = function(t){
         var r = radius * (1.0 - 0.94 * t);
         var ang = phase + t * turns * Math.PI * 2;
@@ -656,11 +894,11 @@
         return baseW * (1.0 - 0.30 * t);
       };
 
-      addRibbon(arr, evalCurve, steps, widthFn, colorFn);
+      addRibbon(arr, evalCurve, steps, widthFn, colorFn, delayFn);
     }
 
     /* ============================================================
-       БУКЕТ: 4 ФИОЛЕТОВЫЕ ГВОЗДИКИ СЗАДИ + 3 КРАСНЫЕ ГЕРБЕРЫ СПЕРЕДИ
+       БУКЕТ
        ============================================================ */
     var bouquetRoot = new THREE.Group();
     scene.add(bouquetRoot);
@@ -668,21 +906,46 @@
     var baseCommon = new THREE.Vector3(0, -2.55, 0);
 
     var flowerDefs = [
-      /* 4 фиолетовые гвоздики — сзади и по краям */
-      { type: 'carnation', pos: [-1.62,  1.12, -0.42], normal: [-0.42, 0.32, 0.85], size: 0.92, stemR: 0.032, leaves: [0.40], phase: 0.9 },
-      { type: 'carnation', pos: [ 1.58,  0.96, -0.46], normal: [ 0.44, 0.30, 0.85], size: 0.94, stemR: 0.034, leaves: [0.39], phase: 2.1 },
-      { type: 'carnation', pos: [-1.46, -0.52, -0.34], normal: [-0.36, 0.06, 0.93], size: 0.88, stemR: 0.030, leaves: [0.35], phase: 4.0 },
-      { type: 'carnation', pos: [ 1.42, -0.62, -0.38], normal: [ 0.38, 0.08, 0.92], size: 0.86, stemR: 0.030, leaves: [0.34], phase: 5.2 },
+      { type: 'carnation', pos: [-1.62,  1.12, -0.42], normal: [-0.42, 0.32, 0.85], size: 0.92, stemR: 0.032, leaves: [0.40], phase: 0.9, depthMul: 0.82 },
+      { type: 'carnation', pos: [ 1.58,  0.96, -0.46], normal: [ 0.44, 0.30, 0.85], size: 0.94, stemR: 0.034, leaves: [0.39], phase: 2.1, depthMul: 0.84 },
+      { type: 'carnation', pos: [-1.46, -0.52, -0.34], normal: [-0.36, 0.06, 0.93], size: 0.88, stemR: 0.030, leaves: [0.35], phase: 4.0, depthMul: 0.78 },
+      { type: 'carnation', pos: [ 1.42, -0.62, -0.38], normal: [ 0.38, 0.08, 0.92], size: 0.86, stemR: 0.030, leaves: [0.34], phase: 5.2, depthMul: 0.76 },
 
-      /* 3 красные герберы — спереди */
-      { type: 'gerbera',   pos: [-0.78,  0.30,  1.06], normal: [-0.16, 0.12, 0.98], size: 1.06, stemR: 0.048, leaves: [0.33, 0.60], phase: 0.3 },
-      { type: 'gerbera',   pos: [ 0.72,  0.04,  1.14], normal: [ 0.14, 0.08, 0.99], size: 1.10, stemR: 0.050, leaves: [0.30, 0.57], phase: 1.7 },
-      { type: 'gerbera',   pos: [-0.04,  1.28,  0.70], normal: [-0.03, 0.28, 0.96], size: 0.96, stemR: 0.044, leaves: [0.37, 0.64], phase: 2.9 }
+      { type: 'gerbera',   pos: [-0.78,  0.30,  1.06], normal: [-0.16, 0.12, 0.98], size: 1.06, stemR: 0.048, leaves: [0.33, 0.60], phase: 0.3, depthMul: 1.00 },
+      { type: 'gerbera',   pos: [ 0.72,  0.04,  1.14], normal: [ 0.14, 0.08, 0.99], size: 1.10, stemR: 0.050, leaves: [0.30, 0.57], phase: 1.7, depthMul: 1.05 },
+      { type: 'gerbera',   pos: [-0.04,  1.28,  0.70], normal: [-0.03, 0.28, 0.96], size: 0.96, stemR: 0.044, leaves: [0.37, 0.64], phase: 2.9, depthMul: 0.92 }
     ];
 
     var swayGroups = [];
+    var petalAnims = [];
+    var IDENTITY_QUAT = new THREE.Quaternion();
 
-    function buildFlower(def){
+    /* ---------- Тайминг анимации появления ---------- */
+    var STEM_DUR = 1.90;
+    var BRANCH_DUR = 0.90;
+    var LEAF_DUR = 0.85;
+
+    var HEAD_START = 2.90;
+
+    /* Появление лепестков в сложенном бутоне */
+    var BUD_REVEAL_STAGGER = 0.012;
+    var BUD_REVEAL_DUR = 0.55;
+
+    /* Пауза: бутон уже виден, но ещё закрыт */
+    var BUD_DUR = 0.95;
+
+    /* Раскрытие лепестков */
+    var OPEN_STAGGER = 0.018;
+    var OPEN_DUR = 0.95;
+
+    var CENTER_GAP = 0.35;
+    var CENTER_DUR = 0.80;
+
+    function makeDelayFn(base, span){
+      return function(t){ return base + t * span; };
+    }
+
+    function buildFlower(def, flowerIndex){
       var fg = new THREE.Group();
       fg.position.copy(baseCommon);
       bouquetRoot.add(fg);
@@ -698,6 +961,7 @@
       ).normalize();
 
       var stemBack = (def.type === 'gerbera' ? 0.14 : 0.18) * def.size;
+      var depthMul = def.depthMul || 1.0;
 
       var p0 = new THREE.Vector3(
         (Math.random() - 0.5) * 0.16,
@@ -717,23 +981,23 @@
       ));
 
       var mainCurve = new THREE.CatmullRomCurve3([p0, p1, p2, p3]);
-      var stemR = def.stemR * (0.92 + 0.08 * def.size);
+      var stemR = def.stemR * (0.92 + 0.08 * def.size) * 0.90;
 
       var fgRibbon = newRibbonArr();
 
-      /* Плотная обмотка основного стебля из 5 сдвинутых спиралей слов */
-      var HELIX_N = 5;
-      for (var h = 0; h < HELIX_N; h++){
-        addStemHelix(
-          fgRibbon,
-          mainCurve,
-          stemR,
-          greenColorFn,
-          (h / HELIX_N) * Math.PI * 2
-        );
-      }
+      /* Основной стебель: 5 граней, вертикальный текст, появление снизу вверх */
+      var mainDelay = makeDelayFn(0.0, STEM_DUR);
+      addStemFacets(
+        fgRibbon,
+        mainCurve,
+        stemR,
+        5,
+        shadedColorFn(greenColorFn, 0.88 * depthMul),
+        Math.random() * Math.PI * 2,
+        mainDelay
+      );
 
-      /* Ответвления (разделение ветки) — тоже плотно из зелёного текста */
+      /* Ответвления: 3 грани, появляются после точки разделения */
       var subBranches = 2;
       for (var sb = 0; sb < subBranches; sb++){
         var tSplit = 0.30 + sb * 0.28 + rnd(-0.04, 0.04);
@@ -756,20 +1020,22 @@
           startP.clone().addScaledVector(dirSub, lenSub)
         ]);
 
-        var subR = stemR * 0.60;
-        var SUB_HELIX = 4;
-        for (var sh = 0; sh < SUB_HELIX; sh++){
-          addStemHelix(
-            fgRibbon,
-            subCurve,
-            subR,
-            greenColorFn,
-            (sh / SUB_HELIX) * Math.PI * 2
-          );
-        }
+        var subR = stemR * 0.52;
+        var brBase = tSplit * STEM_DUR * 0.85 + 0.18;
+        var branchDelay = makeDelayFn(brBase, BRANCH_DUR);
+
+        addStemFacets(
+          fgRibbon,
+          subCurve,
+          subR,
+          3,
+          shadedColorFn(greenColorFn, 0.82 * depthMul),
+          Math.random() * Math.PI * 2,
+          branchDelay
+        );
       }
 
-      /* Листья на стебле — зелёные слова по спирали листа */
+      /* Листья: спирали по поверхности, появляются после своего места на стебле */
       for (var li = 0; li < def.leaves.length; li++){
         var tL = def.leaves[li];
         var lp = mainCurve.getPointAt(tL);
@@ -800,21 +1066,26 @@
 
         var leafSurf = makeLeafSurfFG(Lleaf, Wleaf, baseQ, lp);
 
-        /* Две спирали на лист для плотного заполнения */
+        var leafBase = tL * STEM_DUR * 0.85 + 0.28;
+        var leafDelay1 = makeDelayFn(leafBase, LEAF_DUR);
+        var leafDelay2 = makeDelayFn(leafBase + 0.08, LEAF_DUR);
+
         addLeafSpiral(
-          fgRibbon, leafSurf, Lleaf, Wleaf, greenColorFn,
-          Math.random() * Math.PI * 2
+          fgRibbon, leafSurf, Lleaf, Wleaf,
+          shadedColorFn(greenColorFn, 0.92 * depthMul),
+          Math.random() * Math.PI * 2,
+          leafDelay1
         );
         addLeafSpiral(
-          fgRibbon, leafSurf, Lleaf, Wleaf, greenColorFn,
-          Math.random() * Math.PI * 2 + Math.PI
+          fgRibbon, leafSurf, Lleaf, Wleaf,
+          shadedColorFn(greenColorFn, 0.86 * depthMul),
+          Math.random() * Math.PI * 2 + Math.PI,
+          leafDelay2
         );
       }
 
-      /* Ленты стеблей и листьев — единый меш на цветок */
       buildRibbonMesh(fgRibbon, ribbonMat, fg);
 
-      /* ---------- Головка цветка ---------- */
       var headPivot = new THREE.Group();
       headPivot.position.copy(headLocal);
       fg.add(headPivot);
@@ -826,47 +1097,141 @@
 
       var headRibbon = newRibbonArr();
 
+      var headStart = HEAD_START + flowerIndex * 0.13;
+      var petalCounter = 0;
+
+      function petalRevealDelayFn(idx){
+        var base = headStart + idx * BUD_REVEAL_STAGGER;
+        return function(t){ return base + t * BUD_REVEAL_DUR; };
+      }
+
+      function addAnimatedPetal(surf, len, wid, isGerberaFlag, cfn, phaseSp){
+        var idx = petalCounter;
+
+        var pivot = new THREE.Group();
+        pivot.position.set(
+          surf.pivot[0],
+          surf.pivot[1],
+          surf.pivot[2]
+        );
+
+        var openDir = new THREE.Vector3(
+          surf.yp[0], surf.yp[1], surf.yp[2]
+        ).normalize();
+
+        var rad = new THREE.Vector3(
+          surf.pivot[0], surf.pivot[1], 0
+        );
+        var rl = rad.length();
+
+        var foldDir;
+        if (rl > 1e-4){
+          rad.multiplyScalar(1 / rl);
+          foldDir = new THREE.Vector3(
+            -rad.x * 0.16,
+            -rad.y * 0.16,
+            1.0
+          ).normalize();
+        } else {
+          foldDir = new THREE.Vector3(0, 0, 1);
+        }
+
+        var qFold = new THREE.Quaternion()
+          .setFromUnitVectors(openDir, foldDir);
+
+        var foldScale = 0.78;
+
+        pivot.quaternion.copy(qFold);
+        pivot.scale.setScalar(foldScale);
+        headGroup.add(pivot);
+
+        var arr = newRibbonArr();
+        var pDelay = petalRevealDelayFn(idx);
+
+        addPetalSpiral(
+          arr, surf, len, wid,
+          isGerberaFlag, cfn, phaseSp, pDelay
+        );
+
+        buildRibbonMesh(arr, ribbonMat, pivot);
+
+        petalAnims.push({
+          group: pivot,
+          foldQuat: qFold,
+          openStart: headStart + BUD_DUR + idx * OPEN_STAGGER,
+          openDur: OPEN_DUR,
+          foldScale: foldScale,
+          openScale: 1.0
+        });
+
+        petalCounter++;
+      }
+
       if (def.type === 'gerbera'){
         var layers = [
-          { count: 14, len: [1.02, 1.20], wid: [0.24, 0.29], tilt: [-0.14, 0.02], r: [0.15, 0.19], z: [-0.02, 0.00] },
-          { count: 11, len: [0.80, 0.98], wid: [0.21, 0.25], tilt: [0.07, 0.22],  r: [0.13, 0.17], z: [0.00, 0.02] },
-          { count: 9,  len: [0.58, 0.75], wid: [0.17, 0.21], tilt: [0.24, 0.42],  r: [0.11, 0.14], z: [0.02, 0.04] },
-          { count: 6,  len: [0.37, 0.52], wid: [0.14, 0.17], tilt: [0.42, 0.64],  r: [0.09, 0.12], z: [0.04, 0.06] }
+          { count: 12, len: [1.02, 1.20], wid: [0.24, 0.29], tilt: [-0.14, 0.02], r: [0.15, 0.19], z: [-0.030, -0.008], mul: 1.00 },
+          { count: 9,  len: [0.80, 0.98], wid: [0.21, 0.25], tilt: [0.07, 0.22],  r: [0.13, 0.17], z: [-0.008, 0.014], mul: 0.92 },
+          { count: 7,  len: [0.58, 0.75], wid: [0.17, 0.21], tilt: [0.24, 0.42],  r: [0.11, 0.14], z: [0.014, 0.036],  mul: 0.84 },
+          { count: 5,  len: [0.37, 0.52], wid: [0.14, 0.17], tilt: [0.42, 0.64],  r: [0.09, 0.12], z: [0.036, 0.058],  mul: 0.76 }
         ];
 
         for (var li2 = 0; li2 < layers.length; li2++){
           var layer = layers[li2];
-          var angleOff = def.phase + li2 * 0.42;
+          var angleOff = def.phase + li2 * 0.45;
+          var cfnLayer = shadedColorFn(redColorFn, layer.mul * depthMul);
 
           for (var i = 0; i < layer.count; i++){
-            var theta = angleOff + i * (Math.PI * 2 / layer.count) + rnd(-0.06, 0.06);
+            var theta = angleOff + i * (Math.PI * 2 / layer.count) + rnd(-0.05, 0.05);
             var len = rnd(layer.len[0], layer.len[1]);
             var wid = rnd(layer.wid[0], layer.wid[1]);
             var tilt = rnd(layer.tilt[0], layer.tilt[1]);
             var rStart = rnd(layer.r[0], layer.r[1]);
             var zOff = rnd(layer.z[0], layer.z[1]);
-            var roll = rnd(-0.26, 0.26);
+            var roll = rnd(-0.22, 0.22);
 
             var ct = Math.cos(theta), st = Math.sin(theta);
             var cT = Math.cos(tilt), sT = Math.sin(tilt);
             var YpLocal = [ct * cT, st * cT, sT];
 
-            var surf = makePetalSurfLocal(true, len, wid, YpLocal, rStart, roll, zOff);
+            var surf = makePetalSurfRelative(
+              true, len, wid, YpLocal, rStart, roll, zOff
+            );
             var phaseSp = def.phase + i * 1.37 + li2 * 0.91 + rnd(-0.2, 0.2);
-            addPetalSpiral(headRibbon, surf, len, wid, true, redColorFn, phaseSp);
+
+            addAnimatedPetal(
+              surf, len, wid,
+              true, cfnLayer, phaseSp
+            );
           }
         }
 
-        addCenterSpiral(
-          headRibbon,
-          0.29, 0.055, 0.022,
-          3.2, 48, 0.108,
-          centerRedColorFn,
-          def.phase
-        );
+        /* Более плотная серединка герберы: несколько спиралей */
+        var centerBase =
+          headStart + BUD_DUR +
+          petalCounter * OPEN_STAGGER +
+          OPEN_DUR * 0.55 +
+          CENTER_GAP;
+
+        var centerCount = 4;
+        for (var cs = 0; cs < centerCount; cs++){
+          var cBase = centerBase + cs * 0.04;
+          var cDelay = makeDelayFn(cBase, CENTER_DUR);
+          addCenterSpiral(
+            headRibbon,
+            0.29 - cs * 0.032,
+            0.055,
+            0.022 + cs * 0.004,
+            2.6 + cs * 0.45,
+            32,
+            0.105 - cs * 0.006,
+            shadedColorFn(centerRedColorFn, 0.95 * depthMul),
+            def.phase + cs * (Math.PI * 2 / centerCount),
+            cDelay
+          );
+        }
 
       } else {
-        var countP = 36;
+        var countP = 28;
         var golden = Math.PI * (3 - Math.sqrt(5));
 
         for (var i2 = 0; i2 < countP; i2++){
@@ -882,21 +1247,45 @@
 
           var rStart2 = rnd(0.03, 0.12);
           var len2 = rnd(0.56, 0.86) * (0.86 + 0.14 * ((i2 % 3) / 2));
-          var wid2 = rnd(0.36, 0.54);
+          var wid2 = rnd(0.38, 0.56);
           var roll2 = Math.random() * Math.PI * 2;
 
-          var surf2 = makePetalSurfLocal(false, len2, wid2, YpLocal2, rStart2, roll2, 0);
+          var petalDepthMul = 0.82 + 0.18 * clamp((yv + 1) * 0.5, 0, 1);
+          var cfnP = shadedColorFn(purpleColorFn, petalDepthMul * depthMul);
+
+          var surf2 = makePetalSurfRelative(
+            false, len2, wid2, YpLocal2, rStart2, roll2, 0
+          );
           var phaseSp2 = Math.random() * Math.PI * 2;
-          addPetalSpiral(headRibbon, surf2, len2, wid2, false, purpleColorFn, phaseSp2);
+
+          addAnimatedPetal(
+            surf2, len2, wid2,
+            false, cfnP, phaseSp2
+          );
         }
 
-        addCenterSpiral(
-          headRibbon,
-          0.14, 0.03, 0.008,
-          2.6, 32, 0.075,
-          centerPurpleColorFn,
-          def.phase
-        );
+        var centerBase2 =
+          headStart + BUD_DUR +
+          petalCounter * OPEN_STAGGER +
+          OPEN_DUR * 0.55 +
+          CENTER_GAP;
+
+        var cCount2 = 2;
+        for (var cs2 = 0; cs2 < cCount2; cs2++){
+          var cDelay2 = makeDelayFn(centerBase2 + cs2 * 0.05, CENTER_DUR);
+          addCenterSpiral(
+            headRibbon,
+            0.14 - cs2 * 0.03,
+            0.03,
+            0.008 + cs2 * 0.003,
+            2.1 + cs2 * 0.4,
+            24,
+            0.078 - cs2 * 0.006,
+            shadedColorFn(centerPurpleColorFn, 0.92 * depthMul),
+            def.phase + cs2 * Math.PI,
+            cDelay2
+          );
+        }
       }
 
       buildRibbonMesh(headRibbon, ribbonMat, headGroup);
@@ -914,15 +1303,20 @@
     }
 
     for (var fi = 0; fi < flowerDefs.length; fi++){
-      buildFlower(flowerDefs[fi]);
+      buildFlower(flowerDefs[fi], fi);
     }
 
     /* ============================================================
-       КАМЕРА / МАСШТАБ / ЗУМ
+       КАМЕРА / ЗУМ
        ============================================================ */
     var zoomFactor = 1.0;
-    var MIN_ZOOM = 0.42;
-    var MAX_ZOOM = 2.50;
+    var MIN_ZOOM = 0.09;
+    var MAX_ZOOM = 2.20;
+
+    var frontFlowerLocal = new THREE.Vector3(0.72, 0.04, 1.14);
+    var baseTarget = new THREE.Vector3(0, -0.18, 0);
+    var tmpTarget = new THREE.Vector3();
+    var tmpFront = new THREE.Vector3();
 
     function computeBaseDist(){
       var w = window.innerWidth;
@@ -935,12 +1329,29 @@
       return Math.max(7.9, distForWidth);
     }
 
-    function applyCamera(){
+    function updateCamera(){
       var baseDist = computeBaseDist();
       var dist = baseDist * zoomFactor;
-      camera.position.set(0, 0.05, dist);
-      camera.lookAt(0, -0.18, 0);
+
+      var t = 0;
+      if (zoomFactor < 0.65){
+        var raw = clamp((0.65 - zoomFactor) / (0.65 - MIN_ZOOM), 0, 1);
+        t = raw * raw;
+      }
+
+      tmpFront.copy(frontFlowerLocal).applyMatrix4(bouquetRoot.matrix);
+      tmpTarget.copy(baseTarget).lerp(tmpFront, t);
+
+      camera.position.set(
+        tmpTarget.x,
+        tmpTarget.y + 0.05 * (1 - t * 0.6),
+        tmpTarget.z + dist
+      );
+      camera.lookAt(tmpTarget);
     }
+
+    var yaw = 0.42;
+    var pitch = 0.04;
 
     function onResize(){
       var w = window.innerWidth;
@@ -952,7 +1363,11 @@
 
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
-      applyCamera();
+
+      bouquetRoot.rotation.y = yaw;
+      bouquetRoot.rotation.x = pitch;
+      bouquetRoot.updateMatrix();
+      updateCamera();
     }
 
     window.addEventListener('resize', onResize);
@@ -961,11 +1376,9 @@
     });
     onResize();
 
-    /* ---------- Управление: вращение + колесо + pinch ---------- */
+    /* ---------- Управление ---------- */
     var dragging = false;
     var lastPX = 0, lastPY = 0;
-    var yaw = 0.42;
-    var pitch = 0.04;
     var yawVel = 0;
     var autoYawSpeed = 0.14;
 
@@ -1001,9 +1414,7 @@
         lastPX = e.touches[0].clientX;
         lastPY = e.touches[0].clientY;
         activeTouches = {};
-        activeTouches[e.touches[0].identifier] = {
-          x: lastPX, y: lastPY
-        };
+        activeTouches[e.touches[0].identifier] = { x: lastPX, y: lastPY };
         lastPinchDist = 0;
       }
     }, { passive: false });
@@ -1020,8 +1431,7 @@
         var dist = getPinchDist();
         if (lastPinchDist > 8 && dist > 8){
           var ratio = lastPinchDist / dist;
-          zoomFactor = clamp(zoomFactor * Math.pow(ratio, 1.08), MIN_ZOOM, MAX_ZOOM);
-          applyCamera();
+          zoomFactor = clamp(zoomFactor * Math.pow(ratio, 1.12), MIN_ZOOM, MAX_ZOOM);
         }
         lastPinchDist = dist;
       } else if (e.touches.length === 1 && dragging){
@@ -1090,16 +1500,25 @@
       e.preventDefault();
       var delta = e.deltaY;
       if (e.deltaMode === 1) delta *= 18;
-      var factor = Math.exp(delta * 0.0011);
+      var factor = Math.exp(delta * 0.0012);
       zoomFactor = clamp(zoomFactor * factor, MIN_ZOOM, MAX_ZOOM);
-      applyCamera();
     }, { passive: false });
+
+    /* ---------- Кнопка повтора анимации ---------- */
+    var replayBtn = document.getElementById('replayBtn');
+    if (replayBtn){
+      replayBtn.addEventListener('click', function(){
+        animStartTime = performance.now();
+        revealUniform.value = 0;
+      });
+    }
 
     /* ============================================================
        АНИМАЦИЯ
        ============================================================ */
     var lastT = performance.now();
     var firstFrame = true;
+    var animStartTime = null;
 
     function animate(now){
       requestAnimationFrame(animate);
@@ -1108,13 +1527,44 @@
       lastT = now;
       var t = now / 1000;
 
+      if (animStartTime === null) animStartTime = now;
+      var revealTime = (now - animStartTime) / 1000;
+      revealUniform.value = revealTime;
+
+      /* Раскрытие лепестков из сложенного бутона */
+      for (var pi = 0; pi < petalAnims.length; pi++){
+        var pa = petalAnims[pi];
+        var lp = clamp(
+          (revealTime - pa.openStart) / pa.openDur,
+          0, 1
+        );
+        var ep = 1 - Math.pow(1 - lp, 3);
+
+        pa.group.quaternion
+          .copy(pa.foldQuat)
+          .slerp(IDENTITY_QUAT, ep);
+
+        pa.group.scale.setScalar(
+          pa.foldScale + (pa.openScale - pa.foldScale) * ep
+        );
+      }
+
+      var autoScale = 1.0;
+      if (zoomFactor < 0.65){
+        autoScale = clamp((zoomFactor - 0.32) / 0.33, 0, 1);
+      }
       if (!dragging && getTouchCount() < 2){
-        yaw += (autoYawSpeed + yawVel) * dt;
+        yaw += (autoYawSpeed * autoScale + yawVel) * dt;
       }
       yawVel *= Math.exp(-3.0 * dt);
 
       bouquetRoot.rotation.y = yaw;
       bouquetRoot.rotation.x = pitch;
+      bouquetRoot.updateMatrix();
+
+      updateCamera();
+
+      shimmerUniform.value = t;
 
       for (var i = 0; i < swayGroups.length; i++){
         var s = swayGroups[i];

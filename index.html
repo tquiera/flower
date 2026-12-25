@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Спиральный букет — love you Kate</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{
+    width:100%;height:100%;
+    background:#000;
+    overflow:hidden;
+    touch-action:none;
+    -webkit-tap-highlight-color:transparent;
+    -webkit-user-select:none;user-select:none;
+  }
+  canvas{
+    display:block;
+    width:100%;height:100%;
+    outline:none;
+  }
+  #msg{
+    position:fixed;
+    left:50%; top:50%;
+    transform:translate(-50%,-50%);
+    max-width:88vw;
+    padding:16px 20px;
+    border-radius:14px;
+    background:rgba(20,14,30,0.88);
+    border:1px solid rgba(190,140,255,0.35);
+    color:#f0e6ff;
+    font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    text-align:center;
+    z-index:30;
+    display:none;
+    white-space:pre-line;
+  }
+  #loading{
+    position:fixed;
+    left:50%; top:50%;
+    transform:translate(-50%,-50%);
+    color:rgba(230,210,255,0.75);
+    font:italic 16px Georgia, serif;
+    letter-spacing:0.08em;
+    z-index:20;
+    pointer-events:none;
+    transition:opacity .6s ease;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="loading">загрузка…</div>
+<div id="msg"></div>
+
+<noscript>
+  <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#000;color:#fff;font:16px/1.5 sans-serif;text-align:center;z-index:50">
+    Для отображения нужен браузер с включённым JavaScript и WebGL.<br>
+    Откройте файл в Chrome / Safari / Firefox.
+  </div>
+</noscript>
+
+<script>
+(function(){
+  'use strict';
+
+  var msgBox = document.getElementById('msg');
+  var loadingBox = document.getElementById('loading');
+
+  function showMessage(text){
+    if (loadingBox) loadingBox.style.display = 'none';
+    if (!msgBox) return;
+    msgBox.textContent = text;
+    msgBox.style.display = 'block';
+  }
+  function hideLoading(){
+    if (loadingBox){
+      loadingBox.style.opacity = '0';
+      setTimeout(function(){ loadingBox.style.display = 'none'; }, 700);
+    }
+  }
+  function hasWebGL(){
+    try{
+      var test = document.createElement('canvas');
+      return !!(window.WebGLRenderingContext &&
+        (test.getContext('webgl') || test.getContext('experimental-webgl')));
+    }catch(e){ return false; }
+  }
+
+  var CDNS = [
+    'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+    'https://unpkg.com/three@0.128.0/build/three.min.js',
+    'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js'
+  ];
+
+  function loadThree(index){
+    if (window.THREE) return boot();
+    if (index >= CDNS.length){
+      showMessage('Не удалось загрузить 3D-библиотеку.\nПроверьте подключение к интернету.');
+      return;
+    }
+    var s = document.createElement('script');
+    s.src = CDNS[index];
+    s.async = true;
+    s.onload = function(){
+      if (window.THREE) boot();
+      else loadThree(index + 1);
+    };
+    s.onerror = function(){ loadThree(index + 1); };
+    document.head.appendChild(s);
+  }
+
+  function boot(){
+    try{ start(); }
+    catch(err){
+      console.error(err);
+      showMessage('Ошибка запуска 3D:\n' + (err && err.message ? err.message : err));
+    }
+  }
+
+  /* ============================================================
+     ЗАПУСК
+     ============================================================ */
+  function start(){
+
+    var canvas = document.getElementById('c');
+    var renderer = new THREE.WebGLRenderer({
+      canvas: canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance'
+    });
+    renderer.setClearColor(0x000000, 1);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+
+    var scene = new THREE.Scene();
+    var camera = new THREE.PerspectiveCamera(46, 1, 0.1, 140);
+    camera.position.set(0, 0.05, 9.8);
+    camera.lookAt(0, -0.18, 0);
+
+    /* ---------- Свет ---------- */
+    scene.add(new THREE.AmbientLight(0xffffff, 0.95));
+    scene.add(new THREE.HemisphereLight(0xfff0ff, 0x220a18, 0.55));
+
+    var keyLight = new THREE.DirectionalLight(0xfff6ee, 1.15);
+    keyLight.position.set(3.6, 6.0, 7.8);
+    scene.add(keyLight);
+
+    var fillLight = new THREE.DirectionalLight(0xaec6ff, 0.65);
+    fillLight.position.set(-5.6, 2.4, 5.0);
+    scene.add(fillLight);
+
+    var rimLight = new THREE.DirectionalLight(0xff9ed4, 0.50);
+    rimLight.position.set(0.2, 4.5, -7.2);
+    scene.add(rimLight);
+
+    /* ---------- Математика ---------- */
+    var X_AXIS = new THREE.Vector3(1, 0, 0);
+    var Y_AXIS = new THREE.Vector3(0, 1, 0);
+    var Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+    function rnd(a, b){ return a + Math.random() * (b - a); }
+    function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
+    function len3(v){ return Math.sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]); }
+    function norm3(v){
+      var l = len3(v) || 1;
+      return [v[0]/l, v[1]/l, v[2]/l];
+    }
+    function cross3(a, b){
+      return [
+        a[1]*b[2] - a[2]*b[1],
+        a[2]*b[0] - a[0]*b[2],
+        a[0]*b[1] - a[1]*b[0]
+      ];
+    }
+    function sub3(a, b){ return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+    function rotPerp(v, axis, c, s){
+      var cr = cross3(axis, v);
+      return [
+        v[0]*c + cr[0]*s,
+        v[1]*c + cr[1]*s,
+        v[2]*c + cr[2]*s
+      ];
+    }
+
+    /* ============================================================
+       ТЕКСТУРА: МНОГО МЕЛКИХ СТРОК "love you Kate "
+       2048 × 512, 4 строки × несколько повторений по горизонтали.
+       Белый текст на прозрачном фоне, бесшовно по горизонтали.
+       ============================================================ */
+    var TEX_W = 2048;
+    var TEX_H = 512;
+    var TEX_ASPECT = TEX_W / TEX_H; // 4.0
+
+    function createDenseTextTexture(){
+      var c = document.createElement('canvas');
+      c.width = TEX_W;
+      c.height = TEX_H;
+      var ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, TEX_W, TEX_H);
+
+      var phrase = 'love you Kate ';
+      var rows = 4;
+      var rowH = TEX_H / rows;
+
+      // Подбираем размер шрифта так, чтобы строка была чёткой и мелкой
+      var fs = 74;
+      ctx.font = 'italic bold ' + fs + 'px Georgia, "Times New Roman", serif';
+      var mw = ctx.measureText(phrase).width;
+      var nRep = Math.max(2, Math.round(TEX_W / mw));
+      var cellW = TEX_W / nRep;
+      var scaleX = cellW / mw;
+
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+
+      for (var r = 0; r < rows; r++){
+        var y = rowH * (r + 0.5) + rnd(-2, 2);
+        var xOff = rnd(0, cellW);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, rowH * r, TEX_W, rowH);
+        ctx.clip();
+
+        ctx.translate(xOff, y);
+        ctx.scale(scaleX, 1);
+
+        // Рисуем с запасом в обе стороны для бесшовного зацикливания
+        for (var k = -1; k <= nRep + 1; k++){
+          ctx.fillText(phrase, k * mw, 0);
+        }
+        ctx.restore();
+      }
+
+      var tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.encoding = THREE.sRGBEncoding;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = Math.min(8,
+        (renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
+          ? renderer.capabilities.getMaxAnisotropy() : 1
+      );
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    var textTex = createDenseTextTexture();
+
+    /* ---------- Материал лент: только текст, без сплошных трубок ---------- */
+    var ribbonMat = new THREE.MeshLambertMaterial({
+      map: textTex,
+      vertexColors: true,
+      alphaTest: 0.16,
+      transparent: false,
+      depthWrite: true,
+      depthTest: true,
+      side: THREE.DoubleSide,
+      emissive: 0x18121e
+    });
+
+    /* ---------- Палитры ---------- */
+    function hexToRgb(hex){
+      var col = new THREE.Color(hex);
+      return [col.r, col.g, col.b];
+    }
+
+    var redPalette = [
+      hexToRgb('#ff4766'),
+      hexToRgb('#e81b3a'),
+      hexToRgb('#b60625'),
+      hexToRgb('#7d0016')
+    ];
+    var purplePalette = [
+      hexToRgb('#ee90ff'),
+      hexToRgb('#c058ff'),
+      hexToRgb('#8422d8'),
+      hexToRgb('#480e7c')
+    ];
+    var greenPalette = [
+      hexToRgb('#a8ff9e'),
+      hexToRgb('#63dd6c'),
+      hexToRgb('#31963c'),
+      hexToRgb('#16561f')
+    ];
+    var centerRedPalette = [
+      hexToRgb('#ffd67a'),
+      hexToRgb('#e84c5c'),
+      hexToRgb('#941224'),
+      hexToRgb('#35050c')
+    ];
+    var centerPurplePalette = [
+      hexToRgb('#ffd67a'),
+      hexToRgb('#ba5cff'),
+      hexToRgb('#621698'),
+      hexToRgb('#230436')
+    ];
+
+    function makeSpiralColor(palette, gemChance){
+      return function(t){
+        if (Math.random() < gemChance){
+          return [1.0, 0.97, 0.88];
+        }
+        var idxF = clamp(t, 0, 0.999) * (palette.length - 1);
+        var i0 = Math.floor(idxF);
+        var i1 = Math.min(palette.length - 1, i0 + 1);
+        var f = idxF - i0;
+        var c0 = palette[i0], c1 = palette[i1];
+        return [
+          c0[0] + (c1[0] - c0[0]) * f,
+          c0[1] + (c1[1] - c0[1]) * f,
+          c0[2] + (c1[2] - c0[2]) * f
+        ];
+      };
+    }
+
+    var redColorFn = makeSpiralColor(redPalette, 0.055);
+    var purpleColorFn = makeSpiralColor(purplePalette, 0.055);
+    var greenColorFn = makeSpiralColor(greenPalette, 0.045);
+    var centerRedColorFn = makeSpiralColor(centerRedPalette, 0.09);
+    var centerPurpleColorFn = makeSpiralColor(centerPurplePalette, 0.09);
+
+    /* ============================================================
+       ДОБАВЛЕНИЕ 3D-ЛЕНТЫ С ТЕКСТОМ
+       ============================================================ */
+    function addRibbon(arr, evalCurve, steps, widthFn, colorFn){
+      if (steps < 2) return;
+      var baseVert = arr.pos.length / 3;
+      var accumLen = 0;
+      var prevPos = null;
+      var prevT = null;
+
+      var wMid = widthFn(0.5);
+      var density = 1 / (TEX_ASPECT * Math.max(0.015, wMid));
+
+      for (var i = 0; i <= steps; i++){
+        var t = i / steps;
+        var cur = evalCurve(t);
+        var P = cur.pos;
+        if (!isFinite(P[0]) || !isFinite(P[1]) || !isFinite(P[2])) return;
+
+        var T;
+        if (i === 0){
+          var n0 = evalCurve(Math.min(1, t + 0.004));
+          T = norm3(sub3(n0.pos, P));
+        } else if (i === steps){
+          T = prevT ? prevT : norm3(sub3(P, prevPos));
+        } else {
+          var n1 = evalCurve(Math.min(1, t + 0.004));
+          var p1 = evalCurve(Math.max(0, t - 0.004));
+          T = norm3(sub3(n1.pos, p1.pos));
+        }
+        if (!isFinite(T[0]) || len3(T) < 1e-7) T = [1, 0, 0];
+        prevT = T;
+
+        if (prevPos) accumLen += len3(sub3(P, prevPos));
+        prevPos = P;
+
+        var N = cur.normal || [0, 0, 1];
+        N = norm3(N);
+
+        var S = norm3(cross3(N, T));
+        if (!isFinite(S[0]) || len3(S) < 1e-7) S = norm3(cross3(T, N));
+
+        var hw = widthFn(t) * 0.5;
+        var Lp = [P[0] - S[0]*hw, P[1] - S[1]*hw, P[2] - S[2]*hw];
+        var Rp = [P[0] + S[0]*hw, P[1] + S[1]*hw, P[2] + S[2]*hw];
+
+        var col = colorFn(t);
+        var uCoord = accumLen * density;
+
+        arr.pos.push(Lp[0], Lp[1], Lp[2]);
+        arr.norm.push(N[0], N[1], N[2]);
+        arr.uv.push(uCoord, 0);
+        arr.col.push(col[0], col[1], col[2]);
+
+        arr.pos.push(Rp[0], Rp[1], Rp[2]);
+        arr.norm.push(N[0], N[1], N[2]);
+        arr.uv.push(uCoord, 1);
+        arr.col.push(col[0], col[1], col[2]);
+
+        if (i < steps){
+          var a = baseVert + i * 2;
+          var b = a + 1;
+          var c2 = a + 2;
+          var d = a + 3;
+          arr.idx.push(a, c2, b, b, c2, d);
+        }
+      }
+    }
+
+    function newRibbonArr(){
+      return { pos: [], norm: [], uv: [], col: [], idx: [] };
+    }
+
+    function buildRibbonMesh(arr, mat, parent){
+      if (!arr.idx.length) return null;
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(arr.pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(arr.norm, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(arr.uv, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(arr.col, 3));
+      geo.setIndex(arr.idx);
+      geo.computeBoundingSphere();
+
+      var mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      parent.add(mesh);
+      return mesh;
+    }
+
+    /* ============================================================
+       ПОВЕРХНОСТИ ЛЕПЕСТКОВ (ЛОКАЛЬНЫЕ, В СИСТЕМЕ ГОЛОВКИ)
+       ============================================================ */
+    function makePetalSurfLocal(isGerbera, L, wid, Yp, rStart, roll, zOff){
+      var yp = norm3(Yp);
+      var ref = (Math.abs(yp[2]) > 0.92) ? [1, 0, 0] : [0, 0, 1];
+      var x0 = cross3(ref, yp);
+      if (len3(x0) < 1e-6) x0 = [1, 0, 0];
+      x0 = norm3(x0);
+      var z0 = norm3(cross3(yp, x0));
+
+      var c = Math.cos(roll), s = Math.sin(roll);
+      var xp = rotPerp(x0, yp, c, s);
+      var zp = rotPerp(z0, yp, c, s);
+
+      var P0 = [yp[0]*rStart, yp[1]*rStart, yp[2]*rStart + (zOff || 0)];
+
+      function profile(v){
+        var vv = clamp(v, 0.001, 1.0);
+        if (isGerbera){
+          if (vv <= 0.72){
+            return 0.16 + 0.84 * Math.pow(Math.sin((vv / 0.72) * Math.PI * 0.5), 0.70);
+          }
+          var cc = (vv - 0.72) / 0.28;
+          return Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, cc), 2.6)), 0.45);
+        }
+        return 0.20 + 0.80 * Math.pow(vv, 0.58);
+      }
+
+      function point(lat, v){
+        var vv = clamp(v, 0.002, 0.995);
+        var prof = profile(vv);
+        var halfW = 0.5 * wid * prof;
+        var x = clamp(lat, -1, 1) * halfW;
+        var along = vv * L;
+
+        var cup, arch, tipCurl;
+        if (isGerbera){
+          cup = 0.26 * (lat*lat - 0.30) * prof * Math.sin(vv * Math.PI * 0.9 + 0.08);
+          arch = 0.18 * Math.sin(vv * Math.PI);
+          tipCurl = -0.07 * Math.pow(vv, 3.0);
+        } else {
+          cup = 0.22 * (lat*lat - 0.35) * vv;
+          var softWave = 0.13 * Math.cos(lat * Math.PI * 2.2 + 0.4) * vv * vv;
+          arch = 0.12 * Math.sin(vv * Math.PI);
+          cup += softWave;
+          tipCurl = 0;
+          along += 0.03 * Math.sin(lat * Math.PI * 2.2 + 0.6) *
+                   Math.pow(vv, 2.8) * L;
+        }
+
+        var zDisp = cup + arch + tipCurl;
+        return [
+          P0[0] + yp[0]*along + xp[0]*x + zp[0]*zDisp,
+          P0[1] + yp[1]*along + xp[1]*x + zp[1]*zDisp,
+          P0[2] + yp[2]*along + xp[2]*x + zp[2]*zDisp
+        ];
+      }
+
+      function normalAt(lat, v){
+        var e = 0.03;
+        var dU = sub3(point(lat + e, v), point(lat - e, v));
+        var dV = sub3(point(lat, v + e), point(lat, v - e));
+        var N = norm3(cross3(dV, dU));
+        if (!isFinite(N[0]) || len3(N) < 1e-6) N = zp;
+        return N;
+      }
+
+      return { point: point, normalAt: normalAt };
+    }
+
+    /* ============================================================
+       ПОВЕРХНОСТЬ ЛИСТА (В ЛОКАЛЬНЫХ КООРДИНАТАХ СТЕБЛЯ)
+       ============================================================ */
+    function makeLeafSurfFG(L, wid, quat, basePos){
+      function localPoint(lat, v){
+        var vv = clamp(v, 0.002, 1.0);
+        var prof;
+        if (vv <= 0.78){
+          prof = 0.10 + 0.90 * Math.pow(Math.sin((vv / 0.78) * Math.PI * 0.5), 0.70);
+        } else {
+          var cc = (vv - 0.78) / 0.22;
+          prof = Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, cc), 2.5)), 0.45);
+        }
+        var halfW = 0.5 * wid * prof;
+        var x = vv * L;
+        var y = clamp(lat, -1, 1) * halfW;
+        var cup = 0.28 * (lat*lat - 0.35) * prof * Math.sin(vv * Math.PI * 0.85 + 0.1);
+        var arch = 0.16 * Math.sin(vv * Math.PI);
+        var tipCurl = 0.06 * Math.pow(vv, 2.6);
+        return [x, y, cup + arch + tipCurl];
+      }
+
+      function point(lat, v){
+        var p = localPoint(lat, v);
+        var vec = new THREE.Vector3(p[0], p[1], p[2]).applyQuaternion(quat);
+        return [
+          vec.x + basePos.x,
+          vec.y + basePos.y,
+          vec.z + basePos.z
+        ];
+      }
+
+      function normalAt(lat, v){
+        var e = 0.025;
+        var dU = sub3(localPoint(lat + e, v), localPoint(lat - e, v));
+        var dV = sub3(localPoint(lat, v + e), localPoint(lat, v - e));
+        var N = norm3(cross3(dV, dU));
+        if (!isFinite(N[0]) || len3(N) < 1e-6) N = [0, 0, 1];
+        var nv = new THREE.Vector3(N[0], N[1], N[2])
+          .applyQuaternion(quat).normalize();
+        return [nv.x, nv.y, nv.z];
+      }
+
+      return { point: point, normalAt: normalAt };
+    }
+
+    /* ============================================================
+       СПИРАЛЬНЫЕ ЛЕНТЫ НА ЛЕПЕСТКАХ, ЛИСТЬЯХ, СТЕБЛЯХ, СЕРЕДИНКАХ
+       ============================================================ */
+
+    /* Спираль на лепестке: от внешнего края к середине лепестка */
+    function addPetalSpiral(arr, surf, L, wid, isGerbera, colorFn, phase){
+      var turns = isGerbera ? 2.55 : 2.15;
+      var steps = isGerbera ? 40 : 32;
+      var rStart = 0.98, rEnd = 0.05;
+      var baseW = isGerbera ? 0.128 : 0.120;
+
+      var evalCurve = function(t){
+        var r = rStart + (rEnd - rStart) * t;
+        var ang = phase + t * turns * Math.PI * 2;
+
+        var v = 0.50 + r * Math.sin(ang) * 0.46;
+        v = clamp(v, 0.035, 0.965);
+        var lat = r * Math.cos(ang) * 0.94;
+        lat = clamp(lat, -0.98, 0.98);
+
+        return {
+          pos: surf.point(lat, v),
+          normal: surf.normalAt(lat, v)
+        };
+      };
+
+      var widthFn = function(t){
+        return baseW * (0.86 + 0.14 * Math.sin(t * Math.PI));
+      };
+
+      addRibbon(arr, evalCurve, steps, widthFn, colorFn);
+    }
+
+    /* Спираль на листе: от внешнего контура к середине листа */
+    function addLeafSpiral(arr, surf, L, wid, colorFn, phase){
+      var turns = 2.35;
+      var steps = 34;
+      var rStart = 0.96, rEnd = 0.06;
+      var baseW = 0.112;
+
+      var evalCurve = function(t){
+        var r = rStart + (rEnd - rStart) * t;
+        var ang = phase + t * turns * Math.PI * 2;
+
+        var v = 0.50 + r * Math.sin(ang) * 0.45;
+        v = clamp(v, 0.03, 0.96);
+        var lat = r * Math.cos(ang) * 0.93;
+        lat = clamp(lat, -0.97, 0.97);
+
+        return {
+          pos: surf.point(lat, v),
+          normal: surf.normalAt(lat, v)
+        };
+      };
+
+      var widthFn = function(t){
+        return baseW * (0.86 + 0.14 * Math.sin(t * Math.PI));
+      };
+
+      addRibbon(arr, evalCurve, steps, widthFn, colorFn);
+    }
+
+    /* Плотная геликоидальная обмотка стебля ТОЛЬКО из зелёных слов.
+       Вызывается несколько раз с разными phaseOffset, чтобы сформировать
+       плотный цилиндр из текста без сплошной подложки. */
+    function addStemHelix(arr, curve, radius, colorFn, phaseOffset){
+      var len = curve.getLength();
+      var baseW = Math.max(0.095, radius * 2.95);
+      var pitch = baseW * 0.66;
+      var turns = Math.max(2.5, len / pitch);
+
+      var circum = 2 * Math.PI * radius * 1.08;
+      var arcPerTurn = Math.sqrt(circum * circum + pitch * pitch);
+      var totalArc = turns * arcPerTurn;
+      var steps = Math.round(clamp(totalArc / 0.038, 28, 280));
+
+      var evalCurve = function(t){
+        var u = clamp(t, 0, 1);
+        var P = curve.getPointAt(u);
+        var T = curve.getTangentAt(u).normalize();
+
+        var ref = (Math.abs(T.y) > 0.92) ? X_AXIS : Y_AXIS;
+        var B1 = new THREE.Vector3().crossVectors(T, ref).normalize();
+        var B2 = new THREE.Vector3().crossVectors(B1, T).normalize();
+
+        var ang = phaseOffset + u * turns * Math.PI * 2;
+        var ca = Math.cos(ang), sa = Math.sin(ang);
+
+        var radial = new THREE.Vector3()
+          .copy(B1).multiplyScalar(ca)
+          .addScaledVector(B2, sa)
+          .normalize();
+
+        var posV = P.clone().addScaledVector(radial, radius * 1.08);
+        return {
+          pos: [posV.x, posV.y, posV.z],
+          normal: [radial.x, radial.y, radial.z]
+        };
+      };
+
+      var widthFn = function(t){
+        return baseW * (0.94 + 0.06 * Math.sin(t * Math.PI));
+      };
+
+      addRibbon(arr, evalCurve, steps, widthFn, colorFn);
+    }
+
+    /* Спираль в серединке цветка */
+    function addCenterSpiral(arr, radius, domeH, zBase, turns, steps, baseW, colorFn, phase){
+      var evalCurve = function(t){
+        var r = radius * (1.0 - 0.94 * t);
+        var ang = phase + t * turns * Math.PI * 2;
+        var ca = Math.cos(ang), sa = Math.sin(ang);
+
+        var z = zBase + domeH * Math.pow(t, 1.25);
+        var pos = [r * ca, r * sa, z];
+
+        var nrm = norm3([ca * 0.38, sa * 0.38, 0.92]);
+        return { pos: pos, normal: nrm };
+      };
+
+      var widthFn = function(t){
+        return baseW * (1.0 - 0.30 * t);
+      };
+
+      addRibbon(arr, evalCurve, steps, widthFn, colorFn);
+    }
+
+    /* ============================================================
+       БУКЕТ: 4 ФИОЛЕТОВЫЕ ГВОЗДИКИ СЗАДИ + 3 КРАСНЫЕ ГЕРБЕРЫ СПЕРЕДИ
+       ============================================================ */
+    var bouquetRoot = new THREE.Group();
+    scene.add(bouquetRoot);
+
+    var baseCommon = new THREE.Vector3(0, -2.55, 0);
+
+    var flowerDefs = [
+      /* 4 фиолетовые гвоздики — сзади и по краям */
+      { type: 'carnation', pos: [-1.62,  1.12, -0.42], normal: [-0.42, 0.32, 0.85], size: 0.92, stemR: 0.032, leaves: [0.40], phase: 0.9 },
+      { type: 'carnation', pos: [ 1.58,  0.96, -0.46], normal: [ 0.44, 0.30, 0.85], size: 0.94, stemR: 0.034, leaves: [0.39], phase: 2.1 },
+      { type: 'carnation', pos: [-1.46, -0.52, -0.34], normal: [-0.36, 0.06, 0.93], size: 0.88, stemR: 0.030, leaves: [0.35], phase: 4.0 },
+      { type: 'carnation', pos: [ 1.42, -0.62, -0.38], normal: [ 0.38, 0.08, 0.92], size: 0.86, stemR: 0.030, leaves: [0.34], phase: 5.2 },
+
+      /* 3 красные герберы — спереди */
+      { type: 'gerbera',   pos: [-0.78,  0.30,  1.06], normal: [-0.16, 0.12, 0.98], size: 1.06, stemR: 0.048, leaves: [0.33, 0.60], phase: 0.3 },
+      { type: 'gerbera',   pos: [ 0.72,  0.04,  1.14], normal: [ 0.14, 0.08, 0.99], size: 1.10, stemR: 0.050, leaves: [0.30, 0.57], phase: 1.7 },
+      { type: 'gerbera',   pos: [-0.04,  1.28,  0.70], normal: [-0.03, 0.28, 0.96], size: 0.96, stemR: 0.044, leaves: [0.37, 0.64], phase: 2.9 }
+    ];
+
+    var swayGroups = [];
+
+    function buildFlower(def){
+      var fg = new THREE.Group();
+      fg.position.copy(baseCommon);
+      bouquetRoot.add(fg);
+
+      var headLocal = new THREE.Vector3(
+        def.pos[0],
+        def.pos[1] - baseCommon.y,
+        def.pos[2]
+      );
+
+      var normal = new THREE.Vector3(
+        def.normal[0], def.normal[1], def.normal[2]
+      ).normalize();
+
+      var stemBack = (def.type === 'gerbera' ? 0.14 : 0.18) * def.size;
+
+      var p0 = new THREE.Vector3(
+        (Math.random() - 0.5) * 0.16,
+        -0.02,
+        (Math.random() - 0.5) * 0.16
+      );
+      var p3 = headLocal.clone().sub(normal.clone().multiplyScalar(stemBack));
+      var p1 = p0.clone().lerp(p3, 0.34).add(new THREE.Vector3(
+        def.pos[0] * 0.20 + (Math.random() - 0.5) * 0.10,
+        0.12,
+        def.pos[2] * 0.10 + 0.05
+      ));
+      var p2 = p0.clone().lerp(p3, 0.72).add(new THREE.Vector3(
+        def.pos[0] * 0.05,
+        0.04,
+        def.pos[2] * 0.03
+      ));
+
+      var mainCurve = new THREE.CatmullRomCurve3([p0, p1, p2, p3]);
+      var stemR = def.stemR * (0.92 + 0.08 * def.size);
+
+      var fgRibbon = newRibbonArr();
+
+      /* Плотная обмотка основного стебля из 5 сдвинутых спиралей слов */
+      var HELIX_N = 5;
+      for (var h = 0; h < HELIX_N; h++){
+        addStemHelix(
+          fgRibbon,
+          mainCurve,
+          stemR,
+          greenColorFn,
+          (h / HELIX_N) * Math.PI * 2
+        );
+      }
+
+      /* Ответвления (разделение ветки) — тоже плотно из зелёного текста */
+      var subBranches = 2;
+      for (var sb = 0; sb < subBranches; sb++){
+        var tSplit = 0.30 + sb * 0.28 + rnd(-0.04, 0.04);
+        var startP = mainCurve.getPointAt(tSplit);
+        var tang = mainCurve.getTangentAt(tSplit).normalize();
+
+        var sideDir = new THREE.Vector3(
+          (sb === 0 ? -1 : 1) * (0.75 + Math.random() * 0.3),
+          0.22 + Math.random() * 0.26,
+          0.32 + Math.random() * 0.36
+        ).normalize();
+
+        var dirSub = sideDir.clone().addScaledVector(tang, 0.42).normalize();
+        var lenSub = rnd(0.34, 0.52);
+
+        var subCurve = new THREE.CatmullRomCurve3([
+          startP,
+          startP.clone().addScaledVector(dirSub, lenSub * 0.5)
+            .add(new THREE.Vector3(0, 0.05, 0.025)),
+          startP.clone().addScaledVector(dirSub, lenSub)
+        ]);
+
+        var subR = stemR * 0.60;
+        var SUB_HELIX = 4;
+        for (var sh = 0; sh < SUB_HELIX; sh++){
+          addStemHelix(
+            fgRibbon,
+            subCurve,
+            subR,
+            greenColorFn,
+            (sh / SUB_HELIX) * Math.PI * 2
+          );
+        }
+      }
+
+      /* Листья на стебле — зелёные слова по спирали листа */
+      for (var li = 0; li < def.leaves.length; li++){
+        var tL = def.leaves[li];
+        var lp = mainCurve.getPointAt(tL);
+        var tangL = mainCurve.getTangentAt(tL).normalize();
+
+        var sideSign = (li % 2 === 0)
+          ? (def.pos[0] >= 0 ? 1 : -1)
+          : (def.pos[0] >= 0 ? -1 : 1);
+
+        var outDir = new THREE.Vector3(
+          sideSign * (0.78 + Math.random() * 0.30),
+          0.32 + Math.random() * 0.32,
+          0.26 + Math.random() * 0.28
+        ).normalize();
+
+        var leafDir = outDir.clone().multiplyScalar(0.84)
+          .addScaledVector(tangL, 0.24)
+          .normalize();
+
+        var qAlign = new THREE.Quaternion().setFromUnitVectors(X_AXIS, leafDir);
+        var qTwist = new THREE.Quaternion().setFromAxisAngle(
+          X_AXIS, Math.random() * Math.PI * 2
+        );
+        var baseQ = qAlign.clone().multiply(qTwist);
+
+        var Lleaf = (def.type === 'gerbera') ? rnd(0.88, 1.08) : rnd(0.72, 0.90);
+        var Wleaf = (def.type === 'gerbera') ? rnd(0.48, 0.62) : rnd(0.38, 0.50);
+
+        var leafSurf = makeLeafSurfFG(Lleaf, Wleaf, baseQ, lp);
+
+        /* Две спирали на лист для плотного заполнения */
+        addLeafSpiral(
+          fgRibbon, leafSurf, Lleaf, Wleaf, greenColorFn,
+          Math.random() * Math.PI * 2
+        );
+        addLeafSpiral(
+          fgRibbon, leafSurf, Lleaf, Wleaf, greenColorFn,
+          Math.random() * Math.PI * 2 + Math.PI
+        );
+      }
+
+      /* Ленты стеблей и листьев — единый меш на цветок */
+      buildRibbonMesh(fgRibbon, ribbonMat, fg);
+
+      /* ---------- Головка цветка ---------- */
+      var headPivot = new THREE.Group();
+      headPivot.position.copy(headLocal);
+      fg.add(headPivot);
+
+      var headGroup = new THREE.Group();
+      headGroup.quaternion.setFromUnitVectors(Z_AXIS, normal);
+      headGroup.scale.setScalar(def.size);
+      headPivot.add(headGroup);
+
+      var headRibbon = newRibbonArr();
+
+      if (def.type === 'gerbera'){
+        var layers = [
+          { count: 14, len: [1.02, 1.20], wid: [0.24, 0.29], tilt: [-0.14, 0.02], r: [0.15, 0.19], z: [-0.02, 0.00] },
+          { count: 11, len: [0.80, 0.98], wid: [0.21, 0.25], tilt: [0.07, 0.22],  r: [0.13, 0.17], z: [0.00, 0.02] },
+          { count: 9,  len: [0.58, 0.75], wid: [0.17, 0.21], tilt: [0.24, 0.42],  r: [0.11, 0.14], z: [0.02, 0.04] },
+          { count: 6,  len: [0.37, 0.52], wid: [0.14, 0.17], tilt: [0.42, 0.64],  r: [0.09, 0.12], z: [0.04, 0.06] }
+        ];
+
+        for (var li2 = 0; li2 < layers.length; li2++){
+          var layer = layers[li2];
+          var angleOff = def.phase + li2 * 0.42;
+
+          for (var i = 0; i < layer.count; i++){
+            var theta = angleOff + i * (Math.PI * 2 / layer.count) + rnd(-0.06, 0.06);
+            var len = rnd(layer.len[0], layer.len[1]);
+            var wid = rnd(layer.wid[0], layer.wid[1]);
+            var tilt = rnd(layer.tilt[0], layer.tilt[1]);
+            var rStart = rnd(layer.r[0], layer.r[1]);
+            var zOff = rnd(layer.z[0], layer.z[1]);
+            var roll = rnd(-0.26, 0.26);
+
+            var ct = Math.cos(theta), st = Math.sin(theta);
+            var cT = Math.cos(tilt), sT = Math.sin(tilt);
+            var YpLocal = [ct * cT, st * cT, sT];
+
+            var surf = makePetalSurfLocal(true, len, wid, YpLocal, rStart, roll, zOff);
+            var phaseSp = def.phase + i * 1.37 + li2 * 0.91 + rnd(-0.2, 0.2);
+            addPetalSpiral(headRibbon, surf, len, wid, true, redColorFn, phaseSp);
+          }
+        }
+
+        addCenterSpiral(
+          headRibbon,
+          0.29, 0.055, 0.022,
+          3.2, 48, 0.108,
+          centerRedColorFn,
+          def.phase
+        );
+
+      } else {
+        var countP = 36;
+        var golden = Math.PI * (3 - Math.sqrt(5));
+
+        for (var i2 = 0; i2 < countP; i2++){
+          var yv = 1 - (i2 + 0.5) / countP * 2;
+          var rr = Math.sqrt(Math.max(0, 1 - yv * yv));
+          var phi = i2 * golden + def.phase;
+
+          var YpLocal2 = norm3([
+            Math.cos(phi) * rr + rnd(-0.05, 0.05),
+            Math.sin(phi) * rr + rnd(-0.05, 0.05),
+            yv * 0.84 + 0.10 + rnd(-0.05, 0.05)
+          ]);
+
+          var rStart2 = rnd(0.03, 0.12);
+          var len2 = rnd(0.56, 0.86) * (0.86 + 0.14 * ((i2 % 3) / 2));
+          var wid2 = rnd(0.36, 0.54);
+          var roll2 = Math.random() * Math.PI * 2;
+
+          var surf2 = makePetalSurfLocal(false, len2, wid2, YpLocal2, rStart2, roll2, 0);
+          var phaseSp2 = Math.random() * Math.PI * 2;
+          addPetalSpiral(headRibbon, surf2, len2, wid2, false, purpleColorFn, phaseSp2);
+        }
+
+        addCenterSpiral(
+          headRibbon,
+          0.14, 0.03, 0.008,
+          2.6, 32, 0.075,
+          centerPurpleColorFn,
+          def.phase
+        );
+      }
+
+      buildRibbonMesh(headRibbon, ribbonMat, headGroup);
+
+      swayGroups.push({
+        group: fg,
+        headPivot: headPivot,
+        phase: def.phase,
+        speed: 0.75 + Math.random() * 0.35,
+        ampZ: 0.012 + Math.random() * 0.008,
+        ampX: 0.009 + Math.random() * 0.007,
+        nodAmp: 0.018 + Math.random() * 0.012,
+        breathAmp: 0.007 + Math.random() * 0.004
+      });
+    }
+
+    for (var fi = 0; fi < flowerDefs.length; fi++){
+      buildFlower(flowerDefs[fi]);
+    }
+
+    /* ============================================================
+       КАМЕРА / МАСШТАБ / ЗУМ
+       ============================================================ */
+    var zoomFactor = 1.0;
+    var MIN_ZOOM = 0.42;
+    var MAX_ZOOM = 2.50;
+
+    function computeBaseDist(){
+      var w = window.innerWidth;
+      var h = window.innerHeight;
+      var aspect = w / h;
+      var vFovRad = camera.fov * Math.PI / 180;
+      var halfTan = Math.tan(vFovRad / 2);
+      var neededHalfWidth = 2.55;
+      var distForWidth = neededHalfWidth / (halfTan * Math.max(aspect, 0.42));
+      return Math.max(7.9, distForWidth);
+    }
+
+    function applyCamera(){
+      var baseDist = computeBaseDist();
+      var dist = baseDist * zoomFactor;
+      camera.position.set(0, 0.05, dist);
+      camera.lookAt(0, -0.18, 0);
+    }
+
+    function onResize(){
+      var w = window.innerWidth;
+      var h = window.innerHeight;
+      var aspect = w / h;
+
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      applyCamera();
+    }
+
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', function(){
+      setTimeout(onResize, 250);
+    });
+    onResize();
+
+    /* ---------- Управление: вращение + колесо + pinch ---------- */
+    var dragging = false;
+    var lastPX = 0, lastPY = 0;
+    var yaw = 0.42;
+    var pitch = 0.04;
+    var yawVel = 0;
+    var autoYawSpeed = 0.14;
+
+    var activeTouches = {};
+    var lastPinchDist = 0;
+
+    function getTouchCount(){
+      return Object.keys(activeTouches).length;
+    }
+
+    function getPinchDist(){
+      var keys = Object.keys(activeTouches);
+      if (keys.length < 2) return 0;
+      var t1 = activeTouches[keys[0]];
+      var t2 = activeTouches[keys[1]];
+      var dx = t1.x - t2.x;
+      var dy = t1.y - t2.y;
+      return Math.sqrt(dx*dx + dy*dy);
+    }
+
+    canvas.addEventListener('touchstart', function(e){
+      if (e.touches.length >= 2){
+        e.preventDefault();
+        dragging = false;
+        activeTouches = {};
+        for (var i = 0; i < e.touches.length; i++){
+          var t = e.touches[i];
+          activeTouches[t.identifier] = { x: t.clientX, y: t.clientY };
+        }
+        lastPinchDist = getPinchDist();
+      } else if (e.touches.length === 1){
+        dragging = true;
+        lastPX = e.touches[0].clientX;
+        lastPY = e.touches[0].clientY;
+        activeTouches = {};
+        activeTouches[e.touches[0].identifier] = {
+          x: lastPX, y: lastPY
+        };
+        lastPinchDist = 0;
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', function(e){
+      if (e.touches.length >= 2){
+        e.preventDefault();
+        dragging = false;
+        activeTouches = {};
+        for (var i = 0; i < e.touches.length; i++){
+          var t = e.touches[i];
+          activeTouches[t.identifier] = { x: t.clientX, y: t.clientY };
+        }
+        var dist = getPinchDist();
+        if (lastPinchDist > 8 && dist > 8){
+          var ratio = lastPinchDist / dist;
+          zoomFactor = clamp(zoomFactor * Math.pow(ratio, 1.08), MIN_ZOOM, MAX_ZOOM);
+          applyCamera();
+        }
+        lastPinchDist = dist;
+      } else if (e.touches.length === 1 && dragging){
+        e.preventDefault();
+        var t1 = e.touches[0];
+        var dx = t1.clientX - lastPX;
+        var dy = t1.clientY - lastPY;
+        lastPX = t1.clientX;
+        lastPY = t1.clientY;
+
+        yaw += dx * 0.0068;
+        pitch = clamp(pitch + dy * 0.0036, -0.35, 0.35);
+        yawVel = clamp(dx * 0.55, -3.2, 3.2);
+      }
+    }, { passive: false });
+
+    function onTouchEnd(e){
+      activeTouches = {};
+      for (var i = 0; i < e.touches.length; i++){
+        var t = e.touches[i];
+        activeTouches[t.identifier] = { x: t.clientX, y: t.clientY };
+      }
+      if (e.touches.length === 0){
+        dragging = false;
+        lastPinchDist = 0;
+      } else if (e.touches.length === 1){
+        dragging = true;
+        lastPX = e.touches[0].clientX;
+        lastPY = e.touches[0].clientY;
+        lastPinchDist = 0;
+      }
+    }
+    canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
+
+    canvas.addEventListener('pointerdown', function(e){
+      if (e.pointerType === 'touch') return;
+      dragging = true;
+      lastPX = e.clientX;
+      lastPY = e.clientY;
+      yawVel = 0;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err){}
+    });
+
+    canvas.addEventListener('pointermove', function(e){
+      if (e.pointerType === 'touch' || !dragging) return;
+      var dx = e.clientX - lastPX;
+      var dy = e.clientY - lastPY;
+      lastPX = e.clientX;
+      lastPY = e.clientY;
+
+      yaw += dx * 0.0065;
+      pitch = clamp(pitch + dy * 0.0035, -0.35, 0.35);
+      yawVel = clamp(dx * 0.55, -3.2, 3.2);
+    });
+
+    function endPointer(e){
+      if (e.pointerType === 'touch') return;
+      dragging = false;
+    }
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('pointerleave', endPointer);
+
+    canvas.addEventListener('wheel', function(e){
+      e.preventDefault();
+      var delta = e.deltaY;
+      if (e.deltaMode === 1) delta *= 18;
+      var factor = Math.exp(delta * 0.0011);
+      zoomFactor = clamp(zoomFactor * factor, MIN_ZOOM, MAX_ZOOM);
+      applyCamera();
+    }, { passive: false });
+
+    /* ============================================================
+       АНИМАЦИЯ
+       ============================================================ */
+    var lastT = performance.now();
+    var firstFrame = true;
+
+    function animate(now){
+      requestAnimationFrame(animate);
+
+      var dt = Math.min(0.05, (now - lastT) / 1000);
+      lastT = now;
+      var t = now / 1000;
+
+      if (!dragging && getTouchCount() < 2){
+        yaw += (autoYawSpeed + yawVel) * dt;
+      }
+      yawVel *= Math.exp(-3.0 * dt);
+
+      bouquetRoot.rotation.y = yaw;
+      bouquetRoot.rotation.x = pitch;
+
+      for (var i = 0; i < swayGroups.length; i++){
+        var s = swayGroups[i];
+        var ph = s.phase;
+
+        s.group.rotation.z = Math.sin(t * s.speed + ph) * s.ampZ;
+        s.group.rotation.x = Math.cos(t * s.speed * 0.83 + ph * 1.3) * s.ampX;
+
+        s.headPivot.rotation.x =
+          Math.sin(t * (s.speed * 1.15) + ph + 0.7) * s.nodAmp;
+        s.headPivot.rotation.y =
+          Math.cos(t * (s.speed * 0.95) + ph * 1.7) * s.nodAmp * 0.9;
+
+        var breath =
+          1 + Math.sin(t * (s.speed * 1.3) + ph * 0.8) * s.breathAmp;
+        s.headPivot.scale.setScalar(breath);
+      }
+
+      renderer.render(scene, camera);
+
+      if (firstFrame){
+        firstFrame = false;
+        hideLoading();
+      }
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  /* ---------- Старт ---------- */
+  if (!hasWebGL()){
+    showMessage('Ваш браузер или просмотрщик не поддерживает WebGL.\nОткройте файл в Chrome / Safari / Firefox\nили выложите его по ссылке (Netlify Drop).');
+    return;
+  }
+  loadThree(0);
+})();
+</script>
+</body>
+</html>
